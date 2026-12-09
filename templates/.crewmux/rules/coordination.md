@@ -1,0 +1,13 @@
+# Coordination — default rules
+
+Defaults for the `coordinator` role. Edit them for your project.
+
+1. **Done** = a passing `test_report` or an `approve` review covers it. Mark it 🟢 or 🟡 by proof tier.
+   An agent saying "done" alone stays `active`, with a note that nothing proves it yet.
+2. **Off plan** = changed files or work that cannot be traced to any plan item.
+3. **Stuck** = an item that is `active` with no related message for 30 minutes, or a
+   `request_changes` review with no follow-up.
+4. **Escalation.** Always show it on the board. Off plan and stuck: send one `send_message` to
+   `planner` (type `info`), and do not repeat it for the same item. Use `ask_user` only when the
+   scope changes: work that adds or removes a plan item, or the planner and another role disagree
+   about the scope.

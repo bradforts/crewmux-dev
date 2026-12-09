@@ -26,7 +26,7 @@ delivers messages between them.
 
 - **One command per project** — `crewmux` creates `.crewmux/` on first use and opens the team.
 - **Agents talk to each other** — MCP tools `send_message`, `submit_review`, `report_artifact`,
-  `ask_user`, `list_agents`, `update_board`; a message is pasted into the recipient's terminal.
+  `ask_user`, `list_agents`, `update_board`, `read_messages` (for roles with `watch`); a message is pasted into the recipient's terminal.
 - **Resume** — close and reopen, each role continues its own conversation (Claude, Codex, Grok).
 - **Add / remove agents while running** — `crewmux open <role>` / `crewmux close <role>`
   (or `Ctrl-b n` / `Ctrl-b X`); `roles.yaml` is re-read on open.
@@ -39,6 +39,9 @@ delivers messages between them.
   (`- [x]` / `- [~]` / `- [!]` + 🟢🟡🟠⚪), and agents write `release` (GO / NO-GO), `review`,
   `debug` and `handoff` boards with `update_board`. `crewmux board export <name>` saves one
   self-contained HTML file to attach to a PR.
+- **Coordinator role** — `crewmux open coordinator` starts a role that reads every agent's messages
+  in rounds and keeps a `summary` board (topics, decisions, open questions) and a `progress` board
+  (the plan's items with status and proof).
 - **Isolated** — one private tmux server per project (`tmux -L crewmux-<project>`); your own tmux
   and your CLIs' global configs are never modified.
 

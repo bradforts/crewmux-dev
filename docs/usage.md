@@ -172,6 +172,7 @@ tiles, columns of cards, connectors between cards and an "out of scope" list. It
 |---|---|---|
 | `team` | crewmux itself: which agents run / ask you / stopped, context %, open questions, who messaged whom (solid line = delivered · dashed = waiting for a reply) | `Ctrl-b B` or `crewmux board` |
 | `plan` | generated from the project's `plan.md` (next section); saving the file updates the page · if an agent writes a board named `plan`, the agent's board is shown instead of the file | `crewmux board plan` |
+| `summary`, `progress` | the `coordinator` role (below): what the team discussed, and the plan's items with status and proof | `crewmux board summary`, `crewmux board progress` |
 | any other name, e.g. `release-1` | an agent, through the MCP tool `update_board` (just ask, e.g. "make a release board: GO or NO-GO?") | `crewmux board release-1`, or the "all boards" link on any board |
 
 The "all boards" page (`/board`) lists every board with its kind, where it comes from (generated /
@@ -317,11 +318,14 @@ roles:
     prompt: planner.md     # optional, file in prompts/
     rules: []              # optional rule files, paths relative to .crewmux/
     autostart: true        # default true — opened by `crewmux` / `crewmux up`
+    watch: { messages: 5, minutes: 10, quietMinutes: 30 }   # optional, see below
 ```
 
 - Role names are `a-z 0-9 -` and are the **address** other agents use: `send_message(to: "planner")`.
 - One running session per role; several roles may share one agent profile (planner and reviewer can both be claude).
 - `rules` may point outside `.crewmux/`, e.g. `../CONTRIBUTING.md` — read in place, never copied.
+- `watch` (optional) lets a role call the MCP tool `read_messages` (every other agent's messages in this run) and wakes it with a `[crewmux]` line: after `messages` new messages (default 5), or after `minutes` (default 10) with at least one new message, or once after `quietMinutes` (default 30) with no message. All values are whole numbers ≥ 1. A role with `watch` always runs in the project root, also with `isolation: worktree`.
+- The template role `coordinator` (`autostart: false`; open it with `crewmux open coordinator`) uses `watch` to write the `summary` and `progress` boards. It edits no files. Its rules are in `rules/coordination.md` — edit them for your project. Your answers to `ask_user` are not recorded; the summary shows such a question as "waiting for you".
 - An agent's system prompt = harness preamble + `prompts/<prompt>` + each `rules` file, in order.
 
 ### 3.4 `policy.yaml`

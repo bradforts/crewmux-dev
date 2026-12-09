@@ -10,8 +10,8 @@ Read it before editing anything in `.crewmux/`. The human-facing manual is `docs
   renders or parses your screen.
 - Some CLIs have built-in tools with the same names (Codex's `collaboration.send_message` / `list_agents`). They do NOT reach this team — use the tools of the MCP server named `harness` only. (crewmux disables Codex's built-in multi-agent tools for you.)
 - Agents talk **only** through the `harness` MCP server: `list_agents`, `send_message`,
-  `submit_review`, `report_artifact`, `ask_user`, `compact`, `update_board` (a web status board, §5.2)
-  and `guide` (this manual, searchable by topic).
+  `submit_review`, `report_artifact`, `ask_user`, `compact`, `update_board` (a web status board, §5.2),
+  `read_messages` (only for a role with `watch`, below) and `guide` (this manual, searchable by topic).
   A message you send is pasted into the recipient's terminal, prefixed with `[harness] message <id> from "<role>"`.
 - When the human asks how to use or configure crewmux, call `guide(topic)` and walk them
   through the steps (or do them, if they asked you to). Do not send them off to read docs.
@@ -40,7 +40,15 @@ roles:
     prompt: <file.md>     # optional — file in .crewmux/prompts/
     rules: [rules/x.md, ../CLAUDE.md]   # optional — paths relative to .crewmux/, appended in order
     autostart: true       # optional (default true) — opened by a bare `crewmux`
+    watch: { messages: 5, minutes: 10, quietMinutes: 30 }   # optional — see below
 ```
+
+`watch` (all three fields optional, whole numbers ≥ 1) lets the role call `read_messages` (every
+agent's messages in this run, not its own) and wakes it in rounds: after `messages` new messages, or
+after `minutes` with at least one new message, or once after `quietMinutes` with no message at all.
+A role with `watch` always runs in the project root. The template role `coordinator` uses it to
+keep the `summary` and `progress` boards (§5.3). `watch` is a convention: it limits what the MCP tool
+hands out, not what an agent can read with its shell.
 
 ### agents/<id>.yaml
 ```yaml
@@ -320,6 +328,26 @@ proof tier on every claim (`runtime` only when you ran it and saw the output).
 - Columns = phases (`Phase 1 — schema`, …). Cards = tasks: `todo` → `active` → `done` / `blocked`.
 - KPIs: `done` = `3/8`, `blocked`. Banner only when something is blocked or everything is done.
 - Edges: `solid` = depends on / next. `outOfScope` = what this plan deliberately does not do.
+
+### Board recipe: summary
+
+- When: you are the `coordinator` and were woken for a round. Name it `summary`.
+- `"kind": "custom"`. Columns = main topics (at most 12). Cards = subtopics: title = the topic,
+  body = who, what was decided, what is still open.
+- `status`: `done` = settled, `active` = being worked on, `blocked` = waiting on someone. A question
+  to the human (`ask_user`) is `blocked` "waiting for you"; the answer is not recorded, so infer it from
+  what the agents do next.
+- Banner: one line on the state of the team.
+
+### Board recipe: progress
+
+- When: you are the `coordinator`; update the progress board every round. Name the board `progress` — not `plan`, that name is the planner's board.
+- `"kind": "plan"`. Columns = the `##` sections of the plan file, plus **Off plan**.
+- Cards: the plan item's text, `status` and a `tier`. `done` only when a passing `test_report` or an
+  `approve` review covers it; an agent's "done" alone stays `active` with a note. Stuck items are `blocked`.
+- KPIs: `done` = `3/8`, `blocked`, `off plan`. Banner: one line, e.g. `on plan, 2 items stuck`. The `summary` board
+  (above) is the other coordinator board; progress is about the plan only, summary about the talk.
+- You do not edit `plan.md` and do not add or remove plan items; report only.
 
 ### Board recipe: release (GO / NO-GO)
 

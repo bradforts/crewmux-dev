@@ -27,6 +27,11 @@ reports are handled on a best-effort basis.
   `--dangerously-bypass-approvals-and-sandbox` or `--always-approve` let agents run any command
   without asking. Combined with the point above, a single injected message can act on your
   machine. Prefer `isolation: worktree`, a clean git state, and the milder permission modes.
+- **`watch` is a convention, not a boundary.** A role with `watch` in `roles.yaml` may call
+  `read_messages` and so read every agent's messages; other roles cannot. The human decides this in
+  `roles.yaml`, never through a tool argument. But agents have a shell and may edit `.crewmux/` (and
+  could read `.crewmux/state/harness.db` directly), so `watch` limits what the MCP tool hands out, not
+  what a shell-capable agent can read.
 - **Shell access is the vendor's business.** `policy.yaml` only guards what crewmux itself reads;
   it does not restrict what an agent does in its own shell.
 - **Same user, same machine.** Anything running as your user can read your tmux sessions and the
