@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { HarnessMcpServer } from "../src/bridge/mcp-server.js";
-import { ToolError, type BoardAccess, type CallerIdentity } from "../src/bridge/tools.js";
+import { ToolError, type BoardAccess, type CallerIdentity, type MessageAccess, type MessagePage } from "../src/bridge/tools.js";
 import { EventBus } from "../src/core/event-bus.js";
 import { PathPolicy } from "../src/core/policy-engine.js";
 import { SessionRegistry } from "../src/core/session-registry.js";
@@ -21,8 +21,14 @@ let events: HarnessEvent[];
 let agentDir: string;
 let worktree: string;
 let stored: Map<string, Board>;
+let readCalls: { role: string; limit: number }[];
 const VIEW_TOKEN = "view-token-for-tests";
 const NOW = 1_758_000_000_000;
+const PAGE: MessagePage = {
+  messages: [{ seq: 1, ts: NOW, from: "coder", to: "planner", type: "request", content: "hi", artifacts: [] }],
+  more: true,
+  plan: "plan.md",
+};
 
 const addSession = (id: string, role: string, agentId: string) =>
   sessions.add({ id, runId: "r_1", role, agentId, kind: "custom", cwd: worktree, window: `@${id}`, pane: `%${id}`, status: "running" });
@@ -50,6 +56,7 @@ beforeEach(async () => {
   sessions = new SessionRegistry(bus);
   addSession("s_planner", "planner", "claude");
   addSession("s_coder", "coder", "codex");
+  readCalls = [];
   compactCalls = [];
   usageOf = new Map([["coder", { tokens: 180000, window: 258400 }]]);
   contextNotes = new Map();
@@ -62,8 +69,15 @@ beforeEach(async () => {
     list: () => [...stored.values()].map((b) => ({ name: b.name, title: b.title, source: "agent" as const, updatedAt: b.updatedAt })),
     put: (b) => void stored.set(b.name, b),
   };
+  const messageAccess: MessageAccess = {
+    canRead: (r) => r === "coordinator",
+    read: (role, limit) => {
+      readCalls.push({ role, limit });
+      return PAGE;
+    },
+  };
   server = new HarnessMcpServer({
-    boards, now: () => NOW,
+    boards, messages: messageAccess, now: () => NOW,
     bus, sessions, policy: new PathPolicy(PolicyConfig.parse({ paths: { deny: ["*.env"] } })), agentDir,
     usage: (role) => usageOf.get(role),
     contextNote: (role) => contextNotes.get(role),
@@ -82,10 +96,37 @@ describe("harness MCP bridge", () => {
     expect(res.status).toBe(401);
   });
 
-  it("exposes the 8 harness tools", async () => {
+  it("exposes the 9 harness tools", async () => {
     const client = await connect(server.issueToken(identity("s_planner", "planner", "claude")));
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
-    expect(names).toEqual(["ask_user", "compact", "guide", "list_agents", "report_artifact", "send_message", "submit_review", "update_board"]);
+    expect(names).toEqual(["ask_user", "compact", "guide", "list_agents", "read_messages", "report_artifact", "send_message", "submit_review", "update_board"]);
+    await client.close();
+  });
+
+  it("read_messages: refused for roles without watch", async () => {
+    const client = await connect(server.issueToken(identity("s_planner", "planner", "claude")));
+    const r = await call(client, "read_messages");
+    expect(r.isError).toBe(true);
+    expect(r.text).toBe("read_messages is only for roles with watch in roles.yaml");
+    expect(readCalls).toEqual([]);
+    await client.close();
+  });
+
+  it("read_messages: coordinator gets the page; role comes from the token, limit defaults to 100", async () => {
+    addSession("s_coord", "coordinator", "claude");
+    const client = await connect(server.issueToken(identity("s_coord", "coordinator", "claude")));
+    const r = await call(client, "read_messages", { role: "planner" });
+    expect(r.isError).toBe(false);
+    expect(JSON.parse(r.text)).toEqual(PAGE);
+    expect(readCalls).toEqual([{ role: "coordinator", limit: 100 }]);
+    await client.close();
+  });
+
+  it("read_messages: limit above 200 is rejected by the schema", async () => {
+    addSession("s_coord", "coordinator", "claude");
+    const client = await connect(server.issueToken(identity("s_coord", "coordinator", "claude")));
+    expect((await call(client, "read_messages", { limit: 500 })).isError).toBe(true);
+    expect(readCalls).toEqual([]);
     await client.close();
   });
 
