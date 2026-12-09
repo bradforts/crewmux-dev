@@ -60,11 +60,12 @@ describe.skipIf(!hasTmux)("e2e: native CLIs in tmux, talking through the harness
       "id: probe", "kind: custom", `command: ${PROBE}`,
       "cli:", "  compact: { command: '/compact', focusMode: message }", "",
     ].join("\n"));
-    writeFileSync(join(root, ".crewmux/roles.yaml"), "roles:\n  planner: { agent: fake, prompt: planner.md }\n  coder: { agent: fake, prompt: coder.md }\n");
+    writeFileSync(join(root, ".crewmux/roles.yaml"), "roles:\n  planner: { agent: fake, prompt: planner.md }\n  coder: { agent: fake, prompt: coder.md }\n" +
+      "  coordinator: { agent: fake, autostart: false, watch: { messages: 2, minutes: 10, quietMinutes: 30 } }\n");
     await tmux.newSession(SESSION, "harness", root, ["sleep", "600"]);
     await tmux.runAll(chromeCommands({ cli: CLI, cwd: root })); // must be accepted by real tmux
     // Sidebar stand-in: a pane that would swallow input if messages were sent to the window instead of the agent pane.
-    harness = new Harness(loadConfig(root), { tmuxSession: SESSION, watchIntervalMs: 200, usageIntervalMs: 200, panelArgv: ["cat"] });
+    harness = new Harness(loadConfig(root), { tmuxSession: SESSION, watchIntervalMs: 200, usageIntervalMs: 200, wakeIntervalMs: 200, panelArgv: ["cat"] });
     harness.bus.subscribe((e) => events.push(e));
     await harness.start();
     control = await startControlServer(harness, join(root, ".crewmux"));
@@ -331,6 +332,53 @@ describe.skipIf(!hasTmux)("e2e: native CLIs in tmux, talking through the harness
     expect(plan).toContain('"title":"E2E plan"');
     expect(plan).not.toContain(token);
     await expect(run("nope")).rejects.toThrow(/no board named "nope"/);
+  });
+
+  // Earlier tests rewrote roles.yaml without the coordinator (and their reloads dropped it as a watcher),
+  // so its wake count starts from zero below; read_messages still hands out the whole run's history.
+  const rolesWithCoordinator = (extra: string) => [
+    "roles:", "  planner: { agent: fake, prompt: planner.md }", "  coder: { agent: fake, prompt: coder.md }",
+    "  tester: { agent: fake, autostart: false }", "  newbie: { agent: fake, autostart: false }",
+    "  probe: { agent: probe, autostart: false }", `  coordinator: { agent: fake, autostart: false${extra} }`, "",
+  ].join("\n");
+  const wakes = () => events.filter((e) => e.type === "watch.wake" && e.role === "coordinator");
+  const reads = async (pane: string) => (await tmux.capturePane(pane)).split("\n").filter((l) => /^read (\d+|ERROR)/.test(l));
+
+  it("watch: after 2 messages the coordinator pane gets the wake line; read_messages drains them; no second wake until new messages", { timeout: 20000 }, async () => {
+    writeFileSync(join(root, ".crewmux/roles.yaml"), rolesWithCoordinator(", watch: { messages: 2, minutes: 10, quietMinutes: 30 }"));
+    const coordinator = await harness.launch("coordinator", { reload: true });
+    if (!harness.sessions.byRole("coder")) await harness.launch("coder"); // it quit in an earlier test
+    const coder = harness.sessions.byRole("coder")!;
+    const planner = harness.sessions.byRole("planner")!;
+    await waitFor("coordinator + coder ready", async () =>
+      (await tmux.capturePane(coordinator.pane)).includes("ready role=coordinator") &&
+      (await tmux.capturePane(coder.pane)).includes("ready role=coder"));
+    // Catch up on the messages of the earlier tests first, so the round below reads exactly its own two.
+    await tmux.pasteAndSubmit(coordinator.pane, "/read", 50);
+    await waitFor("history drained", async () => (await reads(coordinator.pane)).length === 1);
+    expect(wakes()).toHaveLength(0);
+
+    await tmux.pasteAndSubmit(planner.pane, "/send coder first of two", 50);
+    await tmux.pasteAndSubmit(planner.pane, "/send coder second of two", 50);
+    await waitFor("wake line in coordinator pane", async () =>
+      (await tmux.capturePane(coordinator.pane)).includes("[crewmux] coordination round: 2 new message(s)"));
+    await waitFor("one watch.wake event", () => wakes().length === 1);
+    expect(wakes()[0]).toMatchObject({ reason: "messages", pending: 2 });
+
+    await tmux.pasteAndSubmit(coordinator.pane, "/read", 50);
+    await waitFor("read result", async () => (await reads(coordinator.pane)).length === 2);
+    expect((await reads(coordinator.pane))[1]).toBe("read 2 more=false plan=plan.md");
+    await new Promise((r) => setTimeout(r, 1000)); // several wake ticks
+    expect(wakes()).toHaveLength(1);
+  });
+
+  it("watch removed on reload → read_messages refused", { timeout: 20000 }, async () => {
+    writeFileSync(join(root, ".crewmux/roles.yaml"), rolesWithCoordinator(""));
+    const coordinator = await harness.restart("coordinator");
+    await waitFor("coordinator ready again", async () => (await tmux.capturePane(coordinator.pane)).includes("ready role=coordinator"));
+    await tmux.pasteAndSubmit(coordinator.pane, "/read", 50);
+    await waitFor("refusal shown", async () =>
+      (await tmux.capturePane(coordinator.pane)).includes("read ERROR read_messages is only for roles with watch in roles.yaml"));
   });
 
   it("every event was persisted to SQLite", async () => {

@@ -23,6 +23,9 @@ import { contextUsage, type ContextUsage } from "./usage.js";
 import { compactCommand, compactFocusMode } from "../agents/presets.js";
 import { ToolError, type BoardAccess } from "../bridge/tools.js";
 import { teamBoard } from "./team-board.js";
+import { launchCwd, wakeLine, WatchScheduler } from "./watch.js";
+import { MessageFeed } from "./message-feed.js";
+import type { WatchConfig } from "../config/schema.js";
 
 
 export interface HarnessOptions {
@@ -34,6 +37,7 @@ export interface HarnessOptions {
   /** Command for the sidebar pane in each agent window (`agent panel`); omitted = no sidebar. */
   panelArgv?: string[];
   dbFile?: string; // default .crewmux/state/harness.db
+  wakeIntervalMs?: number; // how often watcher roles (coordinator) are checked for a due wake (default 30 s)
 }
 
 /**
@@ -52,6 +56,9 @@ export class Harness {
   private store?: EventStore;
   private watcher?: NodeJS.Timeout;
   private usageTimer?: NodeJS.Timeout;
+  private wakeTimer?: NodeJS.Timeout;
+  private readonly scheduler = new WatchScheduler();
+  private readonly feed: MessageFeed;
   private readonly usage = new Map<string, ContextUsage>(); // role → latest known context size
   /** role → the last compaction sent: when, the size before it, and the newest size read since. */
   private readonly compactions = new Map<string, { at: number; before?: number; after?: number }>();
@@ -65,6 +72,13 @@ export class Harness {
       root: config.root, agentDir: config.dir, team: () => this.teamBoard(), warn: (what, err) => this.warn(what, err),
       ...(config.project.boards.plan ? { planPath: config.project.boards.plan } : {}),
     });
+    this.scheduler.setWatchers(watchersOf(config));
+    this.feed = new MessageFeed({
+      scheduler: this.scheduler,
+      artifacts: (id) => this.artifacts.get(id),
+      planFile: () => this.boards.planFile(),
+      artifactRoot: this.artifactRoot(),
+    });
     const onCall = opts.debug ? (c: { role: string }, method: string, detail: string) => opts.log?.(`  mcp ${c.role} ${method} ${detail}`.trimEnd()) : undefined;
     this.mcp = new HarnessMcpServer({
       bus: this.bus,
@@ -75,6 +89,7 @@ export class Harness {
       contextNote: (role) => this.compactNote(role),
       compact: (by, target, focus) => this.compact(target, { by, focus }),
       boards: this.boardAccess(),
+      messages: this.feed,
     }, onCall);
   }
 
@@ -88,6 +103,7 @@ export class Harness {
     this.bus.publish({ type: "run.status", runId: this.runId, status: "started", project: this.config.project.project });
     this.watcher = setInterval(() => void this.reapExited(), this.opts.watchIntervalMs ?? 2000);
     this.usageTimer = setInterval(() => this.pollUsage(), this.opts.usageIntervalMs ?? 20_000);
+    this.wakeTimer = setInterval(() => this.tick(Date.now()), this.opts.wakeIntervalMs ?? 30_000);
   }
 
   /**
@@ -99,6 +115,7 @@ export class Harness {
     if (reload) {
       const latest = loadConfig(this.config.root);
       this.config = { ...this.config, roles: latest.roles, agents: latest.agents };
+      this.scheduler.setWatchers(watchersOf(this.config));
     }
     const binding = this.config.roles[role];
     if (!binding) throw new Error(`unknown role "${role}"`);
@@ -107,7 +124,7 @@ export class Harness {
     const launcher = launcherFor(def.kind);
 
     const sessionId = newId("s");
-    const cwd = this.config.project.isolation === "worktree"
+    const cwd = launchCwd(this.config.root, this.config.project.isolation, binding) === "worktree"
       ? (await createWorktree(this.config.root, this.config.dir, this.runId, role, this.config.project.baseBranch)).path
       : this.config.root;
     const token = this.mcp.issueToken({ runId: this.runId, sessionId, role, agentId: def.id, cwd });
@@ -223,6 +240,7 @@ export class Harness {
   async stop(): Promise<void> {
     if (this.watcher) clearInterval(this.watcher);
     if (this.usageTimer) clearInterval(this.usageTimer);
+    if (this.wakeTimer) clearInterval(this.wakeTimer);
     for (const s of this.sessions.list()) {
       if (s.status === "exited") continue;
       await tmux.killWindow(s.window);
@@ -237,7 +255,12 @@ export class Harness {
 
   private onEvent(e: HarnessEvent): void {
     if (e.type === "artifact.created") this.artifacts.set(e.artifact.id, e.artifact);
-    if (e.type === "message") this.deliver(e.envelope);
+    if (e.type === "message") {
+      this.feed.add(e);
+      this.scheduler.onMessage(e.envelope.from, e.ts);
+      this.deliver(e.envelope); // queued before any wake below, so a watcher gets the message first
+      this.tick(e.ts);
+    }
     if (e.type === "message.delivery" && e.ok) this.bumpUnread(e.to).catch((err: unknown) => this.warn("badge", err));
     if (e.type === "message" && e.envelope.to === USER && e.envelope.type === "question") this.flagQuestion(e.envelope.from).catch((err: unknown) => this.warn("question flag", err));
     this.opts.log?.(describe(e));
@@ -251,8 +274,29 @@ export class Harness {
     };
     if (!target) return report(false, "recipient not running");
 
-    const text = formatDelivery(envelope, this.artifacts, join(this.config.dir, "state", "artifacts"));
+    const text = formatDelivery(envelope, this.artifacts, this.artifactRoot());
     this.typeInto(target.pane, text).then(() => report(true), (err: unknown) => report(false, err instanceof Error ? err.message : String(err)));
+  }
+
+  /** Where artifact files live; the delivery text and read_messages show paths under it. */
+  private artifactRoot(): string {
+    return join(this.config.dir, "state", "artifacts");
+  }
+
+  /**
+   * Wake the watcher roles (coordinator) whose thresholds are met. The wake line goes through the pane's
+   * delivery queue, so it never lands in the middle of a message paste.
+   */
+  private tick(now: number): void {
+    for (const w of this.scheduler.due(now, (role) => this.sessions.byRole(role)?.status === "running")) {
+      const s = this.sessions.byRole(w.role);
+      const cfg = this.config.roles[w.role]?.watch;
+      if (!s || !cfg) continue;
+      this.typeInto(s.pane, wakeLine(w, cfg)).then(
+        () => this.bus.publish({ type: "watch.wake", runId: this.runId, role: w.role, reason: w.reason, pending: w.pending }),
+        (err: unknown) => this.warn("wake", err),
+      );
+    }
   }
 
   /** One writer at a time per pane, so what the harness sends never interleaves. */
@@ -450,4 +494,11 @@ export function describe(e: HarnessEvent): string {
     case "board.updated": return `${t}  ${e.by} updated board ${e.name}`;
     case "watch.wake": return `${t}  ${e.role} woken (${e.reason}, ${e.pending} new)`;
   }
+}
+
+/** Roles with a `watch:` block in roles.yaml: they may read the team feed and are woken in rounds. */
+function watchersOf(config: LoadedConfig): Record<string, WatchConfig> {
+  const out: Record<string, WatchConfig> = {};
+  for (const [role, b] of Object.entries(config.roles)) if (b.watch) out[role] = b.watch;
+  return out;
 }

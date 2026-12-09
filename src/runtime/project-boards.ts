@@ -70,10 +70,18 @@ export class ProjectBoards {
     return rows;
   }
 
+  /** The plan file's path relative to the project root: the first candidate that is a file; undefined when none is. */
+  planFile(): string | undefined {
+    return this.planCandidates().find((rel) => statSync(resolve(this.opts.root, rel), { throwIfNoEntry: false })?.isFile());
+  }
+
+  private planCandidates(): string[] {
+    return this.opts.planPath ? [this.opts.planPath] : DEFAULT_PLAN_FILES(relative(this.opts.root, this.opts.agentDir));
+  }
+
   /** The plan file as a board; undefined when no plan file exists. */
   private planFromFile(): Board | undefined {
-    const candidates = this.opts.planPath ? [this.opts.planPath] : DEFAULT_PLAN_FILES(relative(this.opts.root, this.opts.agentDir));
-    for (const rel of candidates) {
+    for (const rel of this.planCandidates()) {
       const abs = resolve(this.opts.root, rel);
       if (!existsSync(abs)) continue;
       // Resolve symlinks before the containment check so a link can't make the page show a file outside the project.
