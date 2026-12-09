@@ -183,4 +183,16 @@ describe("plan board from the project's file (IO edge)", () => {
     symlinkSync(outside, join(root, "linked"));
     expect(JSON.stringify(boards(root, "linked/private-notes.md").get("plan"))).not.toContain("OUTSIDE");
   });
+
+  it("negative: planFile() (read_messages' plan) does not name a plan file that resolves outside the project", () => {
+    const root = project();
+    const outside = mkdtempSync(join(tmpdir(), "outside-"));
+    writeFileSync(join(outside, "private-notes.md"), "- [ ] OUTSIDE CONTENT\n");
+    symlinkSync(join(outside, "private-notes.md"), join(root, "plan.md"));
+    expect(boards(root).planFile()).toBeUndefined();
+    symlinkSync(outside, join(root, "linked"));
+    expect(boards(root, "linked/private-notes.md").planFile()).toBeUndefined();
+    writeFileSync(join(root, "inside.md"), "- [ ] inside\n");
+    expect(boards(root, "inside.md").planFile()).toBe("inside.md");
+  });
 });

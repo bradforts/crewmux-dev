@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync, type Stats } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { BoardStore } from "../persistence/boards.js";
 import { PLAN_BOARD, TEAM_BOARD, type Board, type BoardSummary } from "../protocol/index.js";
@@ -70,32 +70,49 @@ export class ProjectBoards {
     return rows;
   }
 
-  /** The plan file's path relative to the project root: the first candidate that is a file; undefined when none is. */
+  /**
+   * The plan file's path relative to the project root, as read_messages reports it; undefined when
+   * there is none, or when it resolves outside the project (the plan board then shows a notice).
+   */
   planFile(): string | undefined {
-    return this.planCandidates().find((rel) => statSync(resolve(this.opts.root, rel), { throwIfNoEntry: false })?.isFile());
+    const found = this.locatePlan();
+    return found && !found.outside ? found.rel : undefined;
   }
 
   private planCandidates(): string[] {
     return this.opts.planPath ? [this.opts.planPath] : DEFAULT_PLAN_FILES(relative(this.opts.root, this.opts.agentDir));
   }
 
-  /** The plan file as a board; undefined when no plan file exists. */
-  private planFromFile(): Board | undefined {
+  /**
+   * The first plan candidate that exists and is a file. Symlinks are resolved before the containment
+   * check, so a link can't make the harness show a file outside the project: a candidate that resolves
+   * outside stops the search with `outside: true`.
+   */
+  private locatePlan(): { rel: string; outside: true } | { rel: string; outside: false; real: string; st: Stats } | undefined {
     for (const rel of this.planCandidates()) {
       const abs = resolve(this.opts.root, rel);
       if (!existsSync(abs)) continue;
-      // Resolve symlinks before the containment check so a link can't make the page show a file outside the project.
       const real = realpathSync(abs);
       const inside = relative(realpathSync(this.opts.root), real);
-      if (inside.startsWith("..") || isAbsolute(inside)) return planNotice(rel, `${rel} resolves outside the project — not shown`, this.now());
+      if (inside.startsWith("..") || isAbsolute(inside)) return { rel, outside: true };
       const st = statSync(real);
       if (!st.isFile()) continue;
-      if (st.size > MAX_PLAN_BYTES) return planNotice(rel, `${rel} is larger than ${MAX_PLAN_BYTES / 1024} KB — split it into smaller plans`, this.now());
-      const key = `${real}\0${st.mtimeMs}\0${st.size}`;
-      if (this.cache?.key !== key) this.cache = { key, board: planBoard({ markdown: readFileSync(real, "utf8"), source: rel, mtime: Math.round(st.mtimeMs) }) };
-      return this.cache.board;
+      return { rel, outside: false, real, st };
     }
     return undefined;
+  }
+
+  /** The plan file as a board; undefined when no plan file exists. */
+  private planFromFile(): Board | undefined {
+    const found = this.locatePlan();
+    if (!found) return undefined;
+    const { rel } = found;
+    if (found.outside) return planNotice(rel, `${rel} resolves outside the project — not shown`, this.now());
+    const { real, st } = found;
+    if (st.size > MAX_PLAN_BYTES) return planNotice(rel, `${rel} is larger than ${MAX_PLAN_BYTES / 1024} KB — split it into smaller plans`, this.now());
+    const key = `${real}\0${st.mtimeMs}\0${st.size}`;
+    if (this.cache?.key !== key) this.cache = { key, board: planBoard({ markdown: readFileSync(real, "utf8"), source: rel, mtime: Math.round(st.mtimeMs) }) };
+    return this.cache.board;
   }
 }
 
