@@ -45,3 +45,29 @@ describe("templates/.crewmux", () => {
     expect(() => loadConfig(root)).toThrow(/missing rules file rules\/nope.md/);
   });
 });
+
+describe("roles.yaml watch", () => {
+  const withRoles = (yaml: string) => {
+    const root = scaffold();
+    writeFileSync(join(root, ".crewmux", "roles.yaml"), yaml);
+    return root;
+  };
+
+  it("watch: {} gets defaults 5 / 10 / 30", () => {
+    const root = withRoles(`roles:\n  coordinator: { agent: claude, watch: {} }\n  planner: { agent: claude }\n  coder: { agent: codex }\n  reviewer: { agent: claude }\n`);
+    const cfg = loadConfig(root);
+    expect(cfg.roles.coordinator!.watch).toEqual({ messages: 5, minutes: 10, quietMinutes: 30 });
+  });
+
+  it("no watch → undefined", () => {
+    const cfg = loadConfig(scaffold());
+    expect(cfg.roles.planner!.watch).toBeUndefined();
+  });
+
+  it("rejects watch.messages: 0 and minutes: 1.5", () => {
+    const root = withRoles(`roles:\n  coordinator: { agent: claude, watch: { messages: 0 } }\n  planner: { agent: claude }\n  coder: { agent: codex }\n  reviewer: { agent: claude }\n`);
+    const root2 = withRoles(`roles:\n  coordinator: { agent: claude, watch: { minutes: 1.5 } }\n  planner: { agent: claude }\n  coder: { agent: codex }\n  reviewer: { agent: claude }\n`);
+    expect(() => loadConfig(root)).toThrow(/messages/);
+    expect(() => loadConfig(root2)).toThrow(/minutes/);
+  });
+});

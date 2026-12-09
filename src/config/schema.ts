@@ -95,6 +95,14 @@ export const AgentDefinition = z.object({
   });
 export type AgentDefinition = z.infer<typeof AgentDefinition>;
 
+/** A role's `watch:` block — wakes the role on incoming messages (coordinator). Units: messages, minutes. */
+export const WatchConfig = z.object({
+  messages: z.number().int().min(1).default(5), // unread messages that trigger a wake
+  minutes: z.number().int().min(1).default(10), // max minutes between wakes while messages are pending
+  quietMinutes: z.number().int().min(1).default(30), // minutes of silence before the watch goes idle
+});
+export type WatchConfig = z.infer<typeof WatchConfig>;
+
 /** .crewmux/roles.yaml — a role is an address other agents send messages to. */
 export const RoleBinding = z.object({
   agent: z.string(), // AgentDefinition.id
@@ -103,6 +111,7 @@ export const RoleBinding = z.object({
   rules: z.array(z.string()).default([]), // rule files appended to the prompt, relative to .crewmux/ (e.g. ../CLEAN-CODE.md)
   autostart: z.boolean().default(true), // opened by `crewmux up` without naming it
   compactAt: z.number().int().min(20_000).optional(), // tokens: the CLI auto-compacts at this size (if it supports it)
+  watch: WatchConfig.optional(), // present = this role is woken by incoming messages
 });
 export const RolesConfig = z.object({
   roles: z.record(z.string().regex(/^[a-z0-9-]+$/, "lowercase, digits and - only"), RoleBinding),
