@@ -13,7 +13,7 @@ function make(planFile: () => string | undefined = () => undefined) {
   const scheduler = new WatchScheduler();
   scheduler.setWatchers({ coordinator: { messages: 5, minutes: 10, quietMinutes: 30 } });
   const onRead = vi.spyOn(scheduler, "onRead");
-  const feed = new MessageFeed({ scheduler, artifacts: (id) => refs.get(id), planFile, artifactRoot: "/art" });
+  const feed = new MessageFeed({ scheduler, artifacts: (id) => refs.get(id), planFile, artifactRoot: "/art", runId: "r_1", baseBranch: "main" });
   return { feed, onRead };
 }
 
@@ -95,5 +95,32 @@ describe("MessageFeed", () => {
     for (let i = 1; i <= 250; i++) feed.add(msg("dev", "hi", [], 1000 + i));
     feed.read("coordinator", 100);
     expect(onRead).toHaveBeenCalledWith("coordinator", 150, 1101);
+  });
+
+  it("the reader's own message in the remainder is not counted as remaining", () => {
+    const { feed, onRead } = make();
+    feed.add(msg("dev", "hi", [], 2001));
+    feed.add(msg("coordinator", "mine", [], 2002));
+    feed.add(msg("dev", "hi", [], 2003));
+    const page = feed.read("coordinator", 1);
+    expect(page.more).toBe(true);
+    expect(onRead).toHaveBeenCalledWith("coordinator", 1, 2003);
+  });
+
+  it("tells the reader the run id and the base branch", () => {
+    const page = make().feed.read("coordinator", 1);
+    expect(page.runId).toBe("r_1");
+    expect(page.baseBranch).toBe("main");
+  });
+
+  it("unread() counts other roles' unread messages and the oldest one's time", () => {
+    const { feed } = make();
+    expect(feed.unread("coordinator")).toEqual({ pending: 0 });
+    feed.add(msg("dev", "hi", [], 3001));
+    feed.add(msg("coordinator", "mine", [], 3002));
+    feed.add(msg("dev", "hi", [], 3003));
+    expect(feed.unread("coordinator")).toEqual({ pending: 2, oldestPendingAt: 3001 });
+    feed.read("coordinator", 1);
+    expect(feed.unread("coordinator")).toEqual({ pending: 1, oldestPendingAt: 3003 });
   });
 });

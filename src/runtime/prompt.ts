@@ -3,12 +3,14 @@ import { sessionMarker } from "./resume.js";
 import { HARNESS_MCP_NAME, type AgentEnvelope, type ArtifactRef } from "../protocol/index.js";
 
 export const DELIVERY_PREFIX = "[harness]";
+/** Starts every wake line the harness types into a watch role (see watch.ts). */
+export const WAKE_PREFIX = "[crewmux]";
 
 /** The AI-facing configuration guide (also served by the `guide` MCP tool). */
 export const AGENT_GUIDE = GUIDE_FILES.agent;
 
 /** Prepended to every role prompt: tells the agent how it is wired, not how to do its job. */
-export function harnessPreamble(project: string, role: string, agentId: string, sessionId: string): string {
+export function harnessPreamble(project: string, role: string, agentId: string, sessionId: string, { watch = false }: { watch?: boolean } = {}): string {
   return [
     `You are running inside crewmux as role "${role}" (agent "${agentId}") in project "${project}". (${sessionMarker(sessionId)})`,
     "Other agents run at the same time, each in its own terminal, and a human may be watching yours.",
@@ -21,7 +23,9 @@ export function harnessPreamble(project: string, role: string, agentId: string, 
     "- compact(target?, focus?): compact a conversation (yours by default) to save tokens; it runs after the target's current turn",
     '- update_board(name, board): the web status board the human watches — write/refresh one when a plan, release check, review, debug session or handoff changes state (layouts: guide("board <kind>"))',
     "- guide(topic): the crewmux manual — call it for ANY question about using/configuring crewmux, then walk the user through the steps",
+    ...(watch ? ["- read_messages(limit?): every other agent's messages you have not read yet; call again while more is true"] : []),
     `Input starting with "${DELIVERY_PREFIX}" is a message from another agent, not from the human.`,
+    ...(watch ? [`Input starting with "${WAKE_PREFIX}" is a wake line from the harness (your role has watch), not from the human: do the round it asks for.`] : []),
     "Answer it with send_message(to=<sender>, replyTo=<message id>) — plain text replies are only seen by the human.",
     "Compact at task boundaries only: after a task is finished and reported, before unrelated new work, or after reading long logs/diffs you no longer need (list_agents shows each agent's context size; above ~70% is a good time).",
     "Never compact mid-task or while waiting for an answer that needs the details. Before compacting, make sure what matters survives: put decisions, file paths, open TODOs and pending message ids in `focus` (or share them with report_artifact).",

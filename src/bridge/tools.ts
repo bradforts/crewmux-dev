@@ -54,6 +54,10 @@ export interface MessagePage {
   more: boolean;
   /** The plan file name, or null when there is none. */
   plan: string | null;
+  /** This run's id: with isolation: worktree, role R works on branch agent/<runId>/<R>. */
+  runId: string;
+  /** config.yaml → baseBranch, the branch those worktree branches start from. */
+  baseBranch: string;
 }
 
 /** The message feed as the bridge sees it. Injected by runtime, which owns the cursor per role. */

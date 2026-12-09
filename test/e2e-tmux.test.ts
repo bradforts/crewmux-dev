@@ -334,8 +334,8 @@ describe.skipIf(!hasTmux)("e2e: native CLIs in tmux, talking through the harness
     await expect(run("nope")).rejects.toThrow(/no board named "nope"/);
   });
 
-  // Earlier tests rewrote roles.yaml without the coordinator (and their reloads dropped it as a watcher),
-  // so its wake count starts from zero below; read_messages still hands out the whole run's history.
+  // Earlier tests rewrote roles.yaml without the coordinator (and their reloads dropped it as a watcher).
+  // Re-adding it seeds its pending count from the run's unread history, so it is woken as soon as it is ready.
   const rolesWithCoordinator = (extra: string) => [
     "roles:", "  planner: { agent: fake, prompt: planner.md }", "  coder: { agent: fake, prompt: coder.md }",
     "  tester: { agent: fake, autostart: false }", "  newbie: { agent: fake, autostart: false }",
@@ -344,32 +344,45 @@ describe.skipIf(!hasTmux)("e2e: native CLIs in tmux, talking through the harness
   const wakes = () => events.filter((e) => e.type === "watch.wake" && e.role === "coordinator");
   const reads = async (pane: string) => (await tmux.capturePane(pane)).split("\n").filter((l) => /^read (\d+|ERROR)/.test(l));
 
-  it("watch: after 2 messages the coordinator pane gets the wake line; read_messages drains them; no second wake until new messages", { timeout: 20000 }, async () => {
+  it("watch: woken for the history once its CLI has connected; read_messages drains it; after 2 new messages one more wake", { timeout: 30000 }, async () => {
+    const history = events.filter((e) => e.type === "message" && e.envelope.from !== "coordinator").length;
+    expect(history).toBeGreaterThanOrEqual(2); // enough unread messages for a wake on opening
     writeFileSync(join(root, ".crewmux/roles.yaml"), rolesWithCoordinator(", watch: { messages: 2, minutes: 10, quietMinutes: 30 }"));
     const coordinator = await harness.launch("coordinator", { reload: true });
     if (!harness.sessions.byRole("coder")) await harness.launch("coder"); // it quit in an earlier test
     const coder = harness.sessions.byRole("coder")!;
     const planner = harness.sessions.byRole("planner")!;
-    await waitFor("coordinator + coder ready", async () =>
-      (await tmux.capturePane(coordinator.pane)).includes("ready role=coordinator") &&
-      (await tmux.capturePane(coder.pane)).includes("ready role=coder"));
-    // Catch up on the messages of the earlier tests first, so the round below reads exactly its own two.
-    await tmux.pasteAndSubmit(coordinator.pane, "/read", 50);
-    await waitFor("history drained", async () => (await reads(coordinator.pane)).length === 1);
-    expect(wakes()).toHaveLength(0);
+    // The wake is held until the fake CLI's first MCP request (it connects at startup, then prints "ready").
+    await waitFor("history wake line in coordinator pane", async () =>
+      (await tmux.capturePane(coordinator.pane)).includes(`[crewmux] coordination round: ${history} new message(s)`));
+    const screen = await tmux.capturePane(coordinator.pane);
+    expect(screen.indexOf("ready role=coordinator")).toBeGreaterThanOrEqual(0);
+    expect(screen.indexOf("ready role=coordinator")).toBeLessThan(screen.indexOf("[crewmux] coordination round"));
+    await waitFor("one watch.wake event", () => wakes().length === 1);
+    expect(wakes()[0]).toMatchObject({ reason: "messages", pending: history });
+    await waitFor("coder ready", async () => (await tmux.capturePane(coder.pane)).includes("ready role=coder"));
+
+    // Catch up on the history: one /read per page until more=false, so the round below reads exactly its own two.
+    for (let page = 1; ; page++) {
+      await tmux.pasteAndSubmit(coordinator.pane, "/read", 50);
+      await waitFor(`history page ${page}`, async () => (await reads(coordinator.pane)).length === page);
+      if ((await reads(coordinator.pane))[page - 1]!.includes("more=false")) break;
+    }
+    const drained = (await reads(coordinator.pane)).length;
+    expect(wakes()).toHaveLength(1);
 
     await tmux.pasteAndSubmit(planner.pane, "/send coder first of two", 50);
     await tmux.pasteAndSubmit(planner.pane, "/send coder second of two", 50);
     await waitFor("wake line in coordinator pane", async () =>
       (await tmux.capturePane(coordinator.pane)).includes("[crewmux] coordination round: 2 new message(s)"));
-    await waitFor("one watch.wake event", () => wakes().length === 1);
-    expect(wakes()[0]).toMatchObject({ reason: "messages", pending: 2 });
+    await waitFor("second watch.wake event", () => wakes().length === 2);
+    expect(wakes()[1]).toMatchObject({ reason: "messages", pending: 2 });
 
     await tmux.pasteAndSubmit(coordinator.pane, "/read", 50);
-    await waitFor("read result", async () => (await reads(coordinator.pane)).length === 2);
-    expect((await reads(coordinator.pane))[1]).toBe("read 2 more=false plan=plan.md");
+    await waitFor("read result", async () => (await reads(coordinator.pane)).length === drained + 1);
+    expect((await reads(coordinator.pane))[drained]).toBe("read 2 more=false plan=plan.md");
     await new Promise((r) => setTimeout(r, 1000)); // several wake ticks
-    expect(wakes()).toHaveLength(1);
+    expect(wakes()).toHaveLength(2);
   });
 
   it("watch removed on reload → read_messages refused", { timeout: 20000 }, async () => {

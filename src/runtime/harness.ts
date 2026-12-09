@@ -23,7 +23,7 @@ import { contextUsage, type ContextUsage } from "./usage.js";
 import { compactCommand, compactFocusMode } from "../agents/presets.js";
 import { ToolError, type BoardAccess } from "../bridge/tools.js";
 import { teamBoard } from "./team-board.js";
-import { launchCwd, wakeLine, WatchScheduler } from "./watch.js";
+import { launchCwd, Readiness, wakeLine, WatchScheduler } from "./watch.js";
 import { MessageFeed } from "./message-feed.js";
 import type { WatchConfig } from "../config/schema.js";
 
@@ -58,6 +58,8 @@ export class Harness {
   private usageTimer?: NodeJS.Timeout;
   private wakeTimer?: NodeJS.Timeout;
   private readonly scheduler = new WatchScheduler();
+  /** Which sessions' CLIs are up (first MCP request, or a minute after launch) — wakes wait for it. */
+  private readonly readiness = new Readiness();
   private readonly feed: MessageFeed;
   private readonly usage = new Map<string, ContextUsage>(); // role → latest known context size
   /** role → the last compaction sent: when, the size before it, and the newest size read since. */
@@ -72,13 +74,15 @@ export class Harness {
       root: config.root, agentDir: config.dir, team: () => this.teamBoard(), warn: (what, err) => this.warn(what, err),
       ...(config.project.boards.plan ? { planPath: config.project.boards.plan } : {}),
     });
-    this.scheduler.setWatchers(watchersOf(config));
     this.feed = new MessageFeed({
       scheduler: this.scheduler,
       artifacts: (id) => this.artifacts.get(id),
       planFile: () => this.boards.planFile(),
       artifactRoot: this.artifactRoot(),
+      runId: this.runId,
+      baseBranch: config.project.baseBranch,
     });
+    this.setWatchers();
     const onCall = opts.debug ? (c: { role: string }, method: string, detail: string) => opts.log?.(`  mcp ${c.role} ${method} ${detail}`.trimEnd()) : undefined;
     this.mcp = new HarnessMcpServer({
       bus: this.bus,
@@ -90,7 +94,12 @@ export class Harness {
       compact: (by, target, focus) => this.compact(target, { by, focus }),
       boards: this.boardAccess(),
       messages: this.feed,
-    }, onCall);
+    }, onCall, (caller) => this.readiness.request(caller.sessionId));
+  }
+
+  /** Watchers from the current config; a new or changed one starts from its unread messages in the feed. */
+  private setWatchers(): void {
+    this.scheduler.setWatchers(watchersOf(this.config), (role) => this.feed.unread(role));
   }
 
   async start(): Promise<void> {
@@ -115,7 +124,7 @@ export class Harness {
     if (reload) {
       const latest = loadConfig(this.config.root);
       this.config = { ...this.config, roles: latest.roles, agents: latest.agents };
-      this.scheduler.setWatchers(watchersOf(this.config));
+      this.setWatchers();
     }
     const binding = this.config.roles[role];
     if (!binding) throw new Error(`unknown role "${role}"`);
@@ -128,10 +137,11 @@ export class Harness {
       ? (await createWorktree(this.config.root, this.config.dir, this.runId, role, this.config.project.baseBranch)).path
       : this.config.root;
     const token = this.mcp.issueToken({ runId: this.runId, sessionId, role, agentId: def.id, cwd });
+    this.readiness.launch(sessionId, Date.now());
     const prev = fresh ? undefined : this.store?.lastSession(role);
     const resumeId = resolveResume(prev && { harnessSessionId: prev.id, kind: prev.kind, cwd: prev.cwd, ...(prev.providerSessionId ? { providerSessionId: prev.providerSessionId } : {}) }, def, cwd);
     const providerSessionId = resumeId ?? (launcher.presetSessionId(def) ? randomUUID() : undefined);
-    const systemPrompt = [harnessPreamble(this.config.project.project, role, def.id, sessionId), buildRolePrompt(this.config, role)].filter(Boolean).join("\n\n");
+    const systemPrompt = [harnessPreamble(this.config.project.project, role, def.id, sessionId, { watch: !!binding.watch }), buildRolePrompt(this.config, role)].filter(Boolean).join("\n\n");
 
     const spec = launcher.build(def, {
       sessionId, role, systemPrompt, token, mcpUrl: this.mcp.url,
@@ -150,9 +160,13 @@ export class Harness {
       await this.decorate(window, pane, role, def.kind, binding.model ?? def.model);
     } catch (err) {
       this.mcp.revokeToken(token);
+      this.readiness.forget(sessionId);
       throw err;
     }
     this.tokens.set(sessionId, token);
+    // A wake recorded for an earlier session of this role was typed into a CLI that is gone (or never
+    // read it); the new session gets the next wake as soon as it is ready.
+    this.scheduler.resetAwaiting(role);
     const session: AgentSessionInfo = {
       id: sessionId, runId: this.runId, role, agentId: def.id, kind: def.kind, cwd, window, pane, status: "running",
       ...(providerSessionId ? { providerSessionId } : {}),
@@ -288,13 +302,20 @@ export class Harness {
    * delivery queue, so it never lands in the middle of a message paste.
    */
   private tick(now: number): void {
-    for (const w of this.scheduler.due(now, (role) => this.sessions.byRole(role)?.status === "running")) {
+    const canWake = (role: string): boolean => {
+      const s = this.sessions.byRole(role);
+      return s?.status === "running" && this.readiness.isReady(s.id, now);
+    };
+    for (const w of this.scheduler.due(now, canWake)) {
       const s = this.sessions.byRole(w.role);
       const cfg = this.config.roles[w.role]?.watch;
       if (!s || !cfg) continue;
       this.typeInto(s.pane, wakeLine(w, cfg)).then(
         () => this.bus.publish({ type: "watch.wake", runId: this.runId, role: w.role, reason: w.reason, pending: w.pending }),
-        (err: unknown) => this.warn("wake", err),
+        (err: unknown) => {
+          this.scheduler.resetAwaiting(w.role); // never typed → not awaiting a read; try again next tick
+          this.warn("wake", err);
+        },
       );
     }
   }
@@ -469,6 +490,8 @@ export class Harness {
     const token = this.tokens.get(sessionId);
     if (token) this.mcp.revokeToken(token);
     this.tokens.delete(sessionId);
+    this.readiness.forget(sessionId);
+    if (s) this.scheduler.resetAwaiting(s.role);
     this.sessions.setStatus(sessionId, "exited");
   }
 }

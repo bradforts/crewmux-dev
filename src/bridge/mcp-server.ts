@@ -23,8 +23,16 @@ export class HarnessMcpServer {
   private http?: Server;
   private baseUrl?: string;
 
-  /** `onCall` sees every authenticated JSON-RPC method (for the harness log); never the token. */
-  constructor(private readonly deps: BridgeDeps, private readonly onCall?: (caller: CallerIdentity, method: string, detail: string) => void) {}
+  /**
+   * `onCall` sees every authenticated JSON-RPC method (for the harness log); never the token.
+   * `onRequest` sees the caller of every authenticated HTTP request (the runtime uses the first one
+   * as "this session's CLI is up").
+   */
+  constructor(
+    private readonly deps: BridgeDeps,
+    private readonly onCall?: (caller: CallerIdentity, method: string, detail: string) => void,
+    private readonly onRequest?: (caller: CallerIdentity) => void,
+  ) {}
 
   async start(port = 0): Promise<string> {
     this.http = createServer((req, res) => void this.handle(req, res));
@@ -73,6 +81,7 @@ export class HarnessMcpServer {
       const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
       const caller = token ? this.callers.get(token) : undefined;
       if (!caller) return reply(401, "invalid or missing session token");
+      this.onRequest?.(caller);
 
       const body = await readJson(req);
       if (this.onCall) for (const msg of Array.isArray(body) ? body : [body]) this.onCall(caller, rpcMethod(msg), rpcDetail(msg));

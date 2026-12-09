@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { WatchScheduler, wakeLine, launchCwd } from "../src/runtime/watch.js";
+import { READY_AFTER_MS, Readiness, WatchScheduler, wakeLine, launchCwd } from "../src/runtime/watch.js";
 
 const cfg = { messages: 5, minutes: 10, quietMinutes: 30 };
 const M = 60_000;
@@ -46,6 +46,46 @@ describe("WatchScheduler", () => {
     expect(s.due(t0 + 30 * M - 1, running)).toEqual([]);
     expect(s.due(t0 + 30 * M, running).map((w) => w.reason)).toEqual(["retry"]);
     expect(s.due(t0 + 30 * M + 1, running)).toEqual([]);
+    expect(s.due(t0 + 60 * M, running)).toEqual([]);
+    expect(s.due(t0 + 90 * M, running)).toEqual([]);
+  });
+
+  it("a read after the retry allows a new wake and a new retry", () => {
+    const s = make();
+    for (let i = 0; i < 5; i++) s.onMessage("a", t0);
+    s.due(t0, running);
+    s.due(t0 + 30 * M, running);
+    s.onRead("coordinator", 5, t0); // read a page, 5 left
+    expect(s.due(t0 + 31 * M, running).map((w) => w.reason)).toEqual(["messages"]);
+    expect(s.due(t0 + 61 * M, running).map((w) => w.reason)).toEqual(["retry"]);
+  });
+
+  it("does not retry when nothing is pending", () => {
+    const s = make();
+    s.onMessage("a", t0);
+    s.onRead("coordinator", 0, undefined);
+    expect(s.due(t0 + 30 * M, running).map((w) => w.reason)).toEqual(["quiet"]);
+    expect(s.due(t0 + 60 * M, running)).toEqual([]);
+  });
+
+  it("awaiting cleared by resetAwaiting → wakes on next due when thresholds met", () => {
+    const s = make();
+    for (let i = 0; i < 5; i++) s.onMessage("a", t0);
+    expect(s.due(t0, running)).toHaveLength(1);
+    expect(s.due(t0 + 1, running)).toEqual([]);
+    s.resetAwaiting("coordinator");
+    expect(s.due(t0 + 2, running)).toEqual([{ role: "coordinator", reason: "messages", pending: 5 }]);
+    s.resetAwaiting("nobody"); // unknown roles are ignored
+  });
+
+  it("resetAwaiting also clears the retry flag", () => {
+    const s = make();
+    for (let i = 0; i < 5; i++) s.onMessage("a", t0);
+    s.due(t0, running);
+    s.due(t0 + 30 * M, running); // the one retry
+    s.resetAwaiting("coordinator");
+    s.due(t0 + 31 * M, running); // woken again
+    expect(s.due(t0 + 61 * M, running).map((w) => w.reason)).toEqual(["retry"]);
   });
 
   it("ignores the watcher's own messages", () => {
@@ -82,6 +122,40 @@ describe("WatchScheduler", () => {
     s.setWatchers({});
     expect(s.isWatcher("coordinator")).toBe(false);
     expect(s.due(t0 + 999 * M, running)).toEqual([]);
+  });
+
+  it("a watcher added mid-run starts from the feed's unread messages", () => {
+    const s = new WatchScheduler();
+    s.setWatchers({});
+    s.onMessage("a", t0); // nobody watches yet
+    const unread = (role: string) => (role === "coordinator" ? { pending: 7, oldestPendingAt: t0 - 5 * M } : { pending: 0 });
+    s.setWatchers({ coordinator: cfg }, unread);
+    expect(s.due(t0, running)).toEqual([{ role: "coordinator", reason: "messages", pending: 7 }]);
+    // a changed config re-seeds too; the age of the oldest unread message counts
+    s.setWatchers({ coordinator: { ...cfg, messages: 50 } }, () => ({ pending: 1, oldestPendingAt: t0 - 10 * M }));
+    expect(s.due(t0, running)).toEqual([{ role: "coordinator", reason: "minutes", pending: 1 }]);
+  });
+});
+
+describe("Readiness", () => {
+  it("is ready after the first request on the session, or READY_AFTER_MS after launch", () => {
+    const r = new Readiness();
+    r.launch("s1", t0);
+    expect(r.isReady("s1", t0 + READY_AFTER_MS - 1)).toBe(false);
+    expect(r.isReady("s1", t0 + READY_AFTER_MS)).toBe(true);
+    r.launch("s2", t0);
+    r.request("s2");
+    expect(r.isReady("s2", t0)).toBe(true);
+    expect(READY_AFTER_MS).toBe(60_000);
+  });
+
+  it("a request that arrives before launch is recorded still counts; forget drops the session", () => {
+    const r = new Readiness();
+    r.request("s1"); // the CLI can connect before launch() has finished
+    r.launch("s1", t0);
+    expect(r.isReady("s1", t0)).toBe(true);
+    r.forget("s1");
+    expect(r.isReady("s1", t0 + 999 * M)).toBe(false); // unknown session
   });
 });
 

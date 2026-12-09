@@ -1,6 +1,6 @@
 import type { MessageAccess, MessagePage, MessageView } from "../bridge/tools.js";
 import type { ArtifactRef, HarnessEvent } from "../protocol/index.js";
-import type { WatchScheduler } from "./watch.js";
+import type { Unread, WatchScheduler } from "./watch.js";
 
 /** Longest message body handed out by read_messages; the rest is cut so one page stays readable. */
 export const MAX_CONTENT = 4000;
@@ -20,6 +20,9 @@ export interface MessageFeedOpts {
   planFile: () => string | undefined;
   /** Where artifact paths are rooted, as in the delivery text (`${artifactRoot}/${path}`). */
   artifactRoot: string;
+  /** Run id and base branch, so a watcher can find the worktree branches agent/<runId>/<role>. */
+  runId: string;
+  baseBranch: string;
 }
 
 /**
@@ -56,9 +59,18 @@ export class MessageFeed implements MessageAccess {
     return this.opts.scheduler.isWatcher(role);
   }
 
+  /** What `role` has not read yet (other roles' messages only), without moving its cursor. */
+  unread(role: string): Unread {
+    const unread = this.unreadOf(role);
+    return unread.length ? { pending: unread.length, oldestPendingAt: unread[0]!.ts } : { pending: 0 };
+  }
+
+  private unreadOf(role: string): Stored[] {
+    return this.log.slice(this.cursor.get(role) ?? 0).filter((s) => s.from !== role);
+  }
+
   read(role: string, limit: number): MessagePage {
-    const last = this.cursor.get(role) ?? 0;
-    const unread = this.log.slice(last).filter((s) => s.from !== role);
+    const unread = this.unreadOf(role);
     const page = unread.slice(0, Math.max(0, limit));
     const rest = unread.slice(page.length);
     if (page.length) this.cursor.set(role, page[page.length - 1]!.seq);
@@ -67,6 +79,8 @@ export class MessageFeed implements MessageAccess {
       messages: page.map((s) => ({ ...s.view, artifacts: this.resolve(s.artifactIds) })),
       more: rest.length > 0,
       plan: this.opts.planFile() ?? null,
+      runId: this.opts.runId,
+      baseBranch: this.opts.baseBranch,
     };
   }
 

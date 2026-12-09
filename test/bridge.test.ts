@@ -28,6 +28,8 @@ const PAGE: MessagePage = {
   messages: [{ seq: 1, ts: NOW, from: "coder", to: "planner", type: "request", content: "hi", artifacts: [] }],
   more: true,
   plan: "plan.md",
+  runId: "r_1",
+  baseBranch: "main",
 };
 
 const addSession = (id: string, role: string, agentId: string) =>
@@ -120,6 +122,44 @@ describe("harness MCP bridge", () => {
     expect(JSON.parse(r.text)).toEqual(PAGE);
     expect(readCalls).toEqual([{ role: "coordinator", limit: 100 }]);
     await client.close();
+  });
+
+  it("read_messages: refused when the harness gives the bridge no message feed", async () => {
+    const bare = new HarnessMcpServer({
+      bus: new EventBus(), sessions, policy: new PathPolicy(PolicyConfig.parse({ paths: { deny: [] } })), agentDir,
+    });
+    await bare.start();
+    try {
+      const client = new Client({ name: "test-agent", version: "0" });
+      const token = bare.issueToken(identity("s_coord", "coordinator", "claude"));
+      await client.connect(new StreamableHTTPClientTransport(new URL(bare.url), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
+      const r = (await client.callTool({ name: "read_messages", arguments: {} })) as { isError?: boolean; content: { text: string }[] };
+      expect(r.isError).toBe(true);
+      expect(r.content[0]!.text).toBe("read_messages is not available in this harness");
+      await client.close();
+    } finally {
+      await bare.stop();
+    }
+  });
+
+  it("onRequest sees the caller of every authenticated request, never a rejected one", async () => {
+    const seen: string[] = [];
+    const hooked = new HarnessMcpServer({
+      bus: new EventBus(), sessions, policy: new PathPolicy(PolicyConfig.parse({ paths: { deny: [] } })), agentDir,
+    }, undefined, (caller) => seen.push(caller.sessionId));
+    await hooked.start();
+    try {
+      await fetch(hooked.url, { method: "POST", headers: { "content-type": "application/json", Authorization: "Bearer nope" }, body: "{}" });
+      expect(seen).toEqual([]);
+      const client = new Client({ name: "test-agent", version: "0" });
+      const token = hooked.issueToken(identity("s_coord", "coordinator", "claude"));
+      await client.connect(new StreamableHTTPClientTransport(new URL(hooked.url), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
+      expect(seen.length).toBeGreaterThan(0);
+      expect(new Set(seen)).toEqual(new Set(["s_coord"]));
+      await client.close();
+    } finally {
+      await hooked.stop();
+    }
   });
 
   it("read_messages: limit above 200 is rejected by the schema", async () => {

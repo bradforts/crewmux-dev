@@ -66,5 +66,14 @@ describe("harness preamble", () => {
     // boards: one line, pointing at the per-kind recipes
     expect(p.split("\n").filter((l) => l.includes("update_board"))).toHaveLength(1);
     expect(p).toContain('guide("board <kind>")');
+    expect(p).not.toContain("read_messages");
+    expect(p).not.toContain("[crewmux]"); // only watch roles are sent wake lines
+  });
+
+  it("lists read_messages only for a role with watch", async () => {
+    const { harnessPreamble } = await import("../src/runtime/prompt.js");
+    const p = harnessPreamble("web", "coordinator", "claude", "s_1", { watch: true });
+    expect(p).toContain("- read_messages");
+    expect(p).toContain('"[crewmux]"');
   });
 });
