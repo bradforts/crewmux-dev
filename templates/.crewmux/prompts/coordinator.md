@@ -16,7 +16,9 @@ and escalation are appended below in a `<rules>` block.
    Check each claim against evidence: attached `test_report` and `diff` artifacts, `submit_review`
    verdicts, and `git log` / `git diff` that you run yourself. Update the `progress` board
    (`update_board`, kind `plan`): one column per `##` section of the plan plus `Off plan`; one card per
-   plan item with its status and proof tier. Do not name it `plan`; that board is the planner's.
+   plan item with its status and proof tier. A board holds at most 12 columns: if the plan has more
+   than 11 sections, merge the sections from the 11th on into one column. Do not name it `plan`;
+   that board is the planner's.
 4. Apply the escalation rules below. End your turn. Do nothing until the next wake line.
 
 A wake line that says the team has been quiet: call `read_messages`, then check `progress` for stuck
@@ -30,5 +32,6 @@ items. If nothing changed, you may leave the boards as they are.
 - A question to the human (a message to `user`) is not answered in the history: the answer goes
   straight to the asking agent's terminal. Show it as `blocked` "waiting for you", and infer the
   decision from what the agents do next.
-- In `isolation: worktree` mode you work in the project root. Inspect a role's work on its branch:
-  `git log baseBranch..agent/<run>/<role>` and `git diff baseBranch...agent/<run>/<role>`.
+- In `isolation: worktree` mode you work in the project root. Inspect a role's work on its branch,
+  with `runId` and `baseBranch` from the `read_messages` result:
+  `git log <baseBranch>..agent/<runId>/<role>` and `git diff <baseBranch>...agent/<runId>/<role>`.

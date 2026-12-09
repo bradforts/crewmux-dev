@@ -46,7 +46,9 @@ roles:
 `watch` (all three fields optional, whole numbers ≥ 1) lets the role call `read_messages` (every
 agent's messages in this run, not its own) and wakes it in rounds: after `messages` new messages, or
 after `minutes` with at least one new message, or once after `quietMinutes` with no message at all.
-A role with `watch` always runs in the project root. The template role `coordinator` uses it to
+A page is `{ messages, more, plan, runId, baseBranch }`: call again while `more` is true; `plan` is the
+plan file (or null); with `isolation: worktree` role R works on branch `agent/<runId>/<R>`, started
+from `baseBranch`. A role with `watch` always runs in the project root. The template role `coordinator` uses it to
 keep the `summary` and `progress` boards (§5.3). `watch` is a convention: it limits what the MCP tool
 hands out, not what an agent can read with its shell.
 
@@ -342,7 +344,8 @@ proof tier on every claim (`runtime` only when you ran it and saw the output).
 ### Board recipe: progress
 
 - When: you are the `coordinator`; update the progress board every round. Name the board `progress` — not `plan`, that name is the planner's board.
-- `"kind": "plan"`. Columns = the `##` sections of the plan file, plus **Off plan**.
+- `"kind": "plan"`. Columns = the `##` sections of the plan file, plus **Off plan**. A board holds at most
+  12 columns: with more than 11 sections, merge the sections from the 11th on into one column (+ **Off plan**).
 - Cards: the plan item's text, `status` and a `tier`. `done` only when a passing `test_report` or an
   `approve` review covers it; an agent's "done" alone stays `active` with a note. Stuck items are `blocked`.
 - KPIs: `done` = `3/8`, `blocked`, `off plan`. Banner: one line, e.g. `on plan, 2 items stuck`. The `summary` board

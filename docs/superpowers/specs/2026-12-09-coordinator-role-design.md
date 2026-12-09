@@ -100,7 +100,9 @@ cursor past what it returned:
       "artifacts": [{ "id": "a_…", "kind": "diff", "path": "…", "summary": "…" }] }
   ],
   "more": false,                  // true = call again for the rest
-  "plan": "plan.md"               // the plan file the harness uses, or null if none
+  "plan": "plan.md",              // the plan file the harness uses, or null if none
+  "runId": "r_…",                 // this run; worktree branches are agent/<runId>/<role>
+  "baseBranch": "main"            // config.yaml → baseBranch
 }
 ```
 
@@ -135,7 +137,13 @@ A pure state machine plus a thin timer, so the decision logic is testable withou
   starting/running/exited, `src/protocol/sessions.ts:3`). "Not busy" is therefore defined as
   "has consumed the previous wake" (`awaitingRead` false). A wake typed while the CLI is mid-turn
   is queued by the CLI itself, as ordinary messages already are. Safety valve: if `awaitingRead`
-  stays true for 30 min, allow one more wake and log it (the CLI may have lost the input).
+  stays true for 30 min, allow one more wake and log it (the CLI may have lost the input) — at
+  most one retry per awaiting period, and none while nothing is pending (fix wave, item 2).
+- **Ready / reset (fix wave, item 1).** A wake is held until the role's CLI is ready: its first
+  authenticated MCP request on its session token, or 60 s after launch. `awaitingRead` is cleared
+  when the role is launched, when it exits, and when typing the wake fails.
+- A watcher added mid-run (or whose `watch` changed on reload) starts with `pending` /
+  `oldestPendingAt` taken from its unread messages in the feed (fix wave, item 3).
 - **Quiet-team wake (decided by the human).** When at least one message arrived since the
   previous quiet wake and no message at all has arrived for `quietMinutes` (default 30, a field of
   `watch`), wake **once** with a line saying the team has been quiet, so stuck items get flagged.
@@ -183,7 +191,8 @@ the bearer token, as for every other tool. Add a line to SECURITY.md.
 
 **This is a convention, not an enforced boundary (decided by Claude).** Agents have a shell and
 may edit `.crewmux/` (agent-guide §2), and could already read `.crewmux/state/harness.db`
-directly, so an agent could grant itself `watch` and reopen its role. Enforcing it would also
+directly. Any open or restart of any role re-reads `roles.yaml`, so editing it is enough for a
+role to gain `watch`. Enforcing it would also
 break adding roles at runtime (`roles.yaml` is re-read on open). SECURITY.md states plainly that
 `watch` limits what the MCP tool hands out, not what a shell-capable agent can read.
 

@@ -99,7 +99,7 @@ export type AgentDefinition = z.infer<typeof AgentDefinition>;
 export const WatchConfig = z.object({
   messages: z.number().int().min(1).default(5), // unread messages that trigger a wake
   minutes: z.number().int().min(1).default(10), // max minutes between wakes while messages are pending
-  quietMinutes: z.number().int().min(1).default(30), // minutes of silence before the watch goes idle
+  quietMinutes: z.number().int().min(1).default(30), // one extra wake after this long with no message at all
 });
 export type WatchConfig = z.infer<typeof WatchConfig>;
 

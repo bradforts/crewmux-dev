@@ -328,6 +328,29 @@ roles:
 - The template role `coordinator` (`autostart: false`; open it with `crewmux open coordinator`) uses `watch` to write the `summary` and `progress` boards. It edits no files. Its rules are in `rules/coordination.md` — edit them for your project. Your answers to `ask_user` are not recorded; the summary shows such a question as "waiting for you".
 - An agent's system prompt = harness preamble + `prompts/<prompt>` + each `rules` file, in order.
 
+#### Add the coordinator to an existing project
+
+`crewmux init` copies the templates only into a new `.crewmux/`, so a project set up before the
+coordinator existed does not have it. Add it by hand:
+
+1. Copy the two template files from the installed package into your `.crewmux/`:
+   ```bash
+   T="$(npm root -g)/crewmux/templates/.crewmux"
+   cp "$T/prompts/coordinator.md" .crewmux/prompts/
+   mkdir -p .crewmux/rules && cp "$T/rules/coordination.md" .crewmux/rules/
+   ```
+2. Add the role to `.crewmux/roles.yaml` (use any agent profile you have):
+   ```yaml
+     coordinator:
+       agent: claude
+       prompt: coordinator.md
+       autostart: false
+       rules:
+         - rules/coordination.md
+       watch: { messages: 5, minutes: 10, quietMinutes: 30 }
+   ```
+3. `crewmux doctor`, then `crewmux open coordinator` (it re-reads `roles.yaml`; no restart of the run needed).
+
 ### 3.4 `policy.yaml`
 
 ```yaml

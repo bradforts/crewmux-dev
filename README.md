@@ -41,7 +41,8 @@ delivers messages between them.
   self-contained HTML file to attach to a PR.
 - **Coordinator role** — `crewmux open coordinator` starts a role that reads every agent's messages
   in rounds and keeps a `summary` board (topics, decisions, open questions) and a `progress` board
-  (the plan's items with status and proof).
+  (the plan's items with status and proof). Project created before it? See
+  [add the coordinator to an existing project](docs/usage.md#add-the-coordinator-to-an-existing-project).
 - **Isolated** — one private tmux server per project (`tmux -L crewmux-<project>`); your own tmux
   and your CLIs' global configs are never modified.
 

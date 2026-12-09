@@ -30,8 +30,9 @@ reports are handled on a best-effort basis.
 - **`watch` is a convention, not a boundary.** A role with `watch` in `roles.yaml` may call
   `read_messages` and so read every agent's messages; other roles cannot. The human decides this in
   `roles.yaml`, never through a tool argument. But agents have a shell and may edit `.crewmux/` (and
-  could read `.crewmux/state/harness.db` directly), so `watch` limits what the MCP tool hands out, not
-  what a shell-capable agent can read.
+  could read `.crewmux/state/harness.db` directly). Any open or restart of any role re-reads
+  `roles.yaml`, so editing that file is enough for a role to gain `watch`. `watch` limits what the MCP
+  tool hands out, not what a shell-capable agent can read.
 - **Shell access is the vendor's business.** `policy.yaml` only guards what crewmux itself reads;
   it does not restrict what an agent does in its own shell.
 - **Same user, same machine.** Anything running as your user can read your tmux sessions and the
