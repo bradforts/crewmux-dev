@@ -35,6 +35,34 @@ export interface BoardAccess {
   put: (board: Board) => void;
 }
 
+/** One message as read_messages shows it. `seq` is the feed's own 1-based counter. */
+export interface MessageView {
+  seq: number;
+  ts: number;
+  from: string;
+  to: string;
+  type: AgentEnvelope["type"];
+  content: string;
+  replyTo?: string;
+  verdict?: ReviewVerdict;
+  artifacts: { id: string; kind: string; path: string; summary: string }[];
+}
+
+export interface MessagePage {
+  messages: MessageView[];
+  /** More unread messages remain after this page. */
+  more: boolean;
+  /** The plan file name, or null when there is none. */
+  plan: string | null;
+}
+
+/** The message feed as the bridge sees it. Injected by runtime, which owns the cursor per role. */
+export interface MessageAccess {
+  canRead(role: string): boolean;
+  /** Returns the next unread messages of other roles (at most `limit`) and advances the role's cursor. */
+  read(role: string, limit: number): MessagePage;
+}
+
 export interface BridgeDeps {
   bus: EventBus;
   sessions: SessionRegistry;
