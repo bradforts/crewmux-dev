@@ -448,5 +448,6 @@ export function describe(e: HarnessEvent): string {
     case "session.compact": return `${t}  ${e.role} compact ← ${e.by}${e.focus ? ` · keep: ${e.focus.slice(0, 60)}` : ""}`;
     case "session.compact.failed": return `${t}  ! ${e.role} compact did not take effect after ${Math.round(e.waitedMs / 1000)}s${e.tokens ? ` (context still ${Math.round(e.tokens / 1000)}k)` : " (no new reading)"}`;
     case "board.updated": return `${t}  ${e.by} updated board ${e.name}`;
+    case "watch.wake": return `${t}  ${e.role} woken (${e.reason}, ${e.pending} new)`;
   }
 }
