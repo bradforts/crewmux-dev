@@ -33,8 +33,8 @@ describe("proposals protocol", () => {
   });
 
   it("planMark finds Thai and English marks and strips them", () => {
-    expect(planMark("หน้าสมัคร (ให้เลือก)")).toEqual({ text: "หน้าสมัคร", mark: "options" });
-    expect(planMark("x (No Options)")).toEqual({ text: "x", mark: "no-options" });
+    expect(planMark("หน้าสมัคร (ให้เลือก)")).toEqual({ text: "หน้าสมัคร", mark: "options", label: "ให้เลือก" });
+    expect(planMark("x (No Options)")).toEqual({ text: "x", mark: "no-options", label: "no options" });
     expect(planMark("x (ไม่ต้องถาม)").mark).toBe("no-options");
     expect(planMark("x (options)").mark).toBe("options");
     expect(planMark("x").mark).toBeUndefined();

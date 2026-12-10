@@ -54,13 +54,13 @@ const MARK_RE = new RegExp([...OPTIONS_MARKS, ...NO_OPTIONS_MARKS].map(escape).j
 const MARK_RE_G = new RegExp(MARK_RE.source, "gi");
 
 /** Finds and removes one plan mark (Thai or English), reporting which kind it was. */
-export function planMark(text: string): { text: string; mark?: "options" | "no-options" } {
+export function planMark(text: string): { text: string; mark?: "options" | "no-options"; label?: string } {
   const m = MARK_RE.exec(text);
   if (!m) return { text: text.trim() };
   const found = m[0].toLowerCase();
   const mark = OPTIONS_MARKS.includes(found) ? "options" : "no-options";
   const rest = (text.slice(0, m.index) + text.slice(m.index + m[0].length)).replace(/\s+/g, " ").trim();
-  return { text: rest, mark };
+  return { text: rest, mark, label: found.slice(1, -1) }; // label: the mark in its own language, without the parentheses
 }
 
 /** Canonical form of a plan item, so renamed marks, emoji or checkbox state do not change identity. */

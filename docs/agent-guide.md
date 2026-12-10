@@ -312,7 +312,7 @@ Single-flight refresh for mobile.  ← subtitle (first paragraph under the title
 
 - Markers: `[x]` done · `[ ]` todo · `[~]` active · `[!]` blocked. Tiers: 🟢 runtime · 🟡 compile · 🟠 static · ⚪ none, anywhere on the item line.
 - KPIs are computed: done/total, in progress, blocked, todo; the banner lists blocked items, or says all done.
-- **Plan marks**: `(ให้เลือก)` or `(options)` on an item line means the coder proposes options for it; `(ไม่ต้องถาม)` or `(no options)` means never. The card shows it as a tag (`ให้เลือก` / `ไม่ต้องถาม`) and the mark leaves the title.
+- **Plan marks**: `(ให้เลือก)` or `(options)` on an item line means the coder proposes options for it; `(ไม่ต้องถาม)` or `(no options)` means never. The card shows it as a tag in the mark's own language (`ให้เลือก` / `options`, `ไม่ต้องถาม` / `no options`) and the mark leaves the title.
 - `###` headings, paragraphs and fenced code are ignored. Items before the first `##` go into a "Tasks" column.
 - **Authored wins**: if an agent writes a board named `plan` with `update_board`, that board is shown
   instead of the file. To go back to the file, delete `.crewmux/state/boards/plan.json`.

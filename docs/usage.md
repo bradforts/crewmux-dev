@@ -216,7 +216,7 @@ Single-flight refresh for mobile.  ← subtitle (first paragraph under the title
 - The KPI tiles (done/total, in progress, blocked, todo) are computed · `###` headings, paragraphs and code blocks are ignored.
 - Which file: the first of `plan.md`, `PLAN.md`, `.crewmux/plan.md`, or set it in `config.yaml` → `boards: { plan: docs/plan.md }` (a path inside the project, no `..` · a symlink pointing outside the project is not read).
 - If an agent writes a board named `plan` with `update_board`, that one is shown instead of the file; delete `.crewmux/state/boards/plan.json` to go back to the file.
-- **Plan marks**: put `(ให้เลือก)` or `(options)` on an item to have the coder propose options for it; `(ไม่ต้องถาม)` or `(no options)` to say it needs no choice. The card shows the mark as a tag and the line is shown without it. You can also tell the planner in words ("let me choose the login page"); it writes the mark.
+- **Plan marks**: put `(ให้เลือก)` or `(options)` on an item to have the coder propose options for it; `(ไม่ต้องถาม)` or `(no options)` to say it needs no choice. The card shows the mark as a tag (in the mark's own language) and the line is shown without it. You can also tell the planner in words ("let me choose the login page"); it writes the mark.
 
 #### Proposals: choose between live options
 

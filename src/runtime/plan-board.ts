@@ -97,7 +97,7 @@ export function planBoard({ markdown, source, mtime }: PlanInput): Board {
     }
     const { text: cardTitle, tier } = tierOf(text!);
     const marked = planMark(cardTitle);
-    const tag = marked.mark === "options" ? "ให้เลือก" : marked.mark === "no-options" ? "ไม่ต้องถาม" : undefined;
+    const tag = marked.label;
     card = { status: mark === undefined ? "info" : MARK[mark]!, title: marked.text || "(untitled)", ...(tier ? { tier } : {}), ...(tag ? { tag } : {}), body: [] };
     column().items.push(card);
   }

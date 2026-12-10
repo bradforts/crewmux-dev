@@ -121,9 +121,9 @@ describe("plan marks", () => {
     const cards = b.columns[0]!.cards;
     expect(cards.map((c) => [c.title, c.tags])).toEqual([
       ["login page", ["ให้เลือก"]],
-      ["signup", ["ให้เลือก"]],
+      ["signup", ["options"]],
       ["api client", ["ไม่ต้องถาม"]],
-      ["cache", ["ไม่ต้องถาม"]],
+      ["cache", ["no options"]],
       ["plain", undefined],
     ]);
     expect(cards[0]!.tier).toBe("runtime");
