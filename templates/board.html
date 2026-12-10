@@ -104,7 +104,7 @@ svg.edges.labels{z-index:2}
 .topic.complete{opacity:.75}
 .topic-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;width:100%;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:650;text-align:left;cursor:pointer}
 .topic-head .tt{display:flex;gap:8px;align-items:flex-start;overflow-wrap:anywhere}
-.topic-head .chev{color:var(--muted);flex:none;width:1em;transition:transform .15s}
+.topic-head .chev{color:var(--muted);flex:none;width:1em;font-size:1.25rem;line-height:1.1;text-align:center;transition:transform .15s}
 .topic-head[aria-expanded="true"] .chev{transform:rotate(90deg)}
 .topic-count{color:var(--muted);font-weight:500;font-size:.85rem;white-space:nowrap}
 .topic-count .blocked{color:var(--blocked);font-weight:700;margin-right:6px}
@@ -633,6 +633,7 @@ function renderTabs(boards) {
     return a;
   }));
   $("tabs").hidden = names.length === 0;
+  $("allBoards").hidden = names.length > 0; // the tabs already list every board
 }
 
 async function pollTabs() {
