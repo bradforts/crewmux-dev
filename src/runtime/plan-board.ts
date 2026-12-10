@@ -142,6 +142,7 @@ export function planBoard({ markdown, source, mtime }: PlanInput): Board {
   return {
     name: PLAN_BOARD,
     kind: "plan",
+    layout: "checklist",
     title: clip(title?.trim() || "Plan", BOARD_LIMITS.title),
     ...(sub ? { subtitle: clip(sub, 300) } : {}),
     ...(banner ? { banner } : {}),

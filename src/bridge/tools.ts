@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { z } from "zod";
-import { ArtifactKind, BoardContent, BoardName, MessageType, newId, PLAN_BOARD, ReviewVerdict, TEAM_BOARD, USER, type AgentEnvelope, type Board, type BoardSummary } from "../protocol/index.js";
+import { ArtifactKind, BoardContent, BoardName, CHECKLIST_BOARDS, MessageType, newId, PLAN_BOARD, ReviewVerdict, TEAM_BOARD, USER, type AgentEnvelope, type Board, type BoardSummary } from "../protocol/index.js";
 import type { EventBus } from "../core/event-bus.js";
 import type { PathPolicy } from "../core/policy-engine.js";
 import type { SessionRegistry } from "../core/session-registry.js";
@@ -299,7 +299,8 @@ export function createToolHandlers(deps: BridgeDeps, caller: CallerIdentity) {
           }),
         })) };
       }
-      const board: Board = { ...content, name: input.name, updatedAt: (deps.now ?? Date.now)(), updatedBy: caller.role };
+      const layout = content.layout ?? (CHECKLIST_BOARDS.includes(input.name) ? "checklist" : undefined);
+      const board: Board = { ...content, ...(layout ? { layout } : {}), name: input.name, updatedAt: (deps.now ?? Date.now)(), updatedBy: caller.role };
       deps.boards.put(board);
       deps.bus.publish({ type: "board.updated", runId: caller.runId, name: input.name, by: caller.role });
       const note = `the human opens it with Ctrl-b B or \`crewmux board ${input.name}\``;

@@ -30,6 +30,11 @@ export const BOARD_LIMITS = {
 export const TEAM_BOARD = "team";
 /** Generated from the project's plan markdown file — unless an agent wrote a board with this name (authored wins). */
 export const PLAN_BOARD = "plan";
+/**
+ * Boards the human reads as "main topic → subtopics": drawn as a checklist unless the writer asks
+ * for `layout: "columns"`. Not left to each agent's prompt-following.
+ */
+export const CHECKLIST_BOARDS: readonly string[] = [PLAN_BOARD, "progress", "summary"];
 
 /**
  * What a board is for. Each kind has a documented layout recipe (docs/agent-guide.md §5.3) so every

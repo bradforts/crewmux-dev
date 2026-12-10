@@ -271,7 +271,8 @@ update_board({
   `runtime` 🟢 ran and saw output · `compile` 🟡 · `static` 🟠 read only · `none` ⚪.
 - Edge `style`: `solid` = main flow · `dashed` = back / waiting · `dotted` = reference. `from`/`to` are card ids;
   card ids must be unique on the board.
-- `layout` (optional): `columns` (default) or `checklist`. In a checklist, one column = one main topic, one card =
+- `layout` (optional): `columns` or `checklist`. Boards named `plan`, `progress` and `summary` default to
+  `checklist` (including the plan board generated from plan.md); every other board defaults to `columns`. In a checklist, one column = one main topic, one card =
   one subtopic, and the page draws it as a list: done ☑ · active ◐ · blocked ✕ · todo/info ☐.
 - `preview` (optional, on a card; most useful with `layout: "checklist"`) shows the human a live before/after:
   `{ "changes": [{ "kind": "new" | "changed" | "removed", "text": "≤120 chars" }], "before": "<commit>", "after": "<commit>", "path": "/page" }`.

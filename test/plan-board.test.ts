@@ -49,7 +49,7 @@ Some paragraph that is ignored.
 describe("plan board parser (pure)", () => {
   it("## headings → columns, markers → status, emojis → tier, H1 + first paragraph → title/subtitle", () => {
     const b = parse(PLAN);
-    expect(b).toMatchObject({ name: "plan", kind: "plan", title: "Auth refresh", subtitle: "Single-flight token refresh for the mobile app.", updatedAt: MTIME, updatedBy: "plan.md" });
+    expect(b).toMatchObject({ name: "plan", kind: "plan", layout: "checklist", title: "Auth refresh", subtitle: "Single-flight token refresh for the mobile app.", updatedAt: MTIME, updatedBy: "plan.md" });
     expect(b.columns.map((c) => c.title)).toEqual(["Build", "Verify"]);
     const build = b.columns[0]!.cards;
     expect(build.map((c) => [c.title, c.status, c.tier])).toEqual([

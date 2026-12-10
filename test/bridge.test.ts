@@ -329,6 +329,19 @@ describe("harness MCP bridge", () => {
     await client.close();
   });
 
+  it("update_board: plan, progress and summary default to the checklist layout; an explicit layout wins", async () => {
+    const client = await connect(server.issueToken(identity("s_coordinator", "coordinator", "claude")));
+    for (const name of ["plan", "progress", "summary"]) {
+      expect((await call(client, "update_board", { name, board: plan })).isError, name).toBe(false);
+      expect(stored.get(name)?.layout, name).toBe("checklist");
+    }
+    await call(client, "update_board", { name: "progress", board: { ...plan, layout: "columns" } });
+    expect(stored.get("progress")?.layout).toBe("columns");
+    await call(client, "update_board", { name: "release-2", board: { ...plan, kind: "release", banner: { text: "GO", status: "done" } } });
+    expect(stored.get("release-2")?.layout).toBeUndefined();
+    await client.close();
+  });
+
   it("update_board: kind is stored; a release board must say GO or NO-GO", async () => {
     const client = await connect(server.issueToken(identity("s_planner", "planner", "claude")));
     const noBanner = await call(client, "update_board", { name: "release-1", board: { ...plan, kind: "release", banner: undefined } });
