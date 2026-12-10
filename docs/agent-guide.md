@@ -271,6 +271,15 @@ update_board({
   `runtime` 🟢 ran and saw output · `compile` 🟡 · `static` 🟠 read only · `none` ⚪.
 - Edge `style`: `solid` = main flow · `dashed` = back / waiting · `dotted` = reference. `from`/`to` are card ids;
   card ids must be unique on the board.
+- `layout` (optional): `columns` (default) or `checklist`. In a checklist, one column = one main topic, one card =
+  one subtopic, and the page draws it as a list: done ☑ · active ◐ · blocked ✕ · todo/info ☐.
+- `preview` (optional, on a card; most useful with `layout: "checklist"`) shows the human a live before/after:
+  `{ "changes": [{ "kind": "new" | "changed" | "removed", "text": "≤120 chars" }], "before": "<commit>", "after": "<commit>", "path": "/page" }`.
+  `changes`: 1 to 12 entries in words a user understands. `before`/`after`: any ref that is a commit (branch, tag,
+  short sha); `update_board` stores the full sha and refuses anything that is not a commit. `path` defaults to `/`.
+  The human clicks the card and sees "What changed" plus Before | After | Side by side, both running live.
+  This needs a `preview` block in `config.yaml` (usage manual, "Live before/after previews"); without it the
+  chips and short shas are shown but not the live pages. Take the commits from the coder's report; never invent them.
 - Limits: 12 columns, 50 cards per column, 200 cards total, 12 KPIs, 300 edges, card body 2000 chars.
   Keep cards short — the page is for a glance; details belong in artifacts.
 - The harness sets `updatedAt` and `updatedBy` (your role). Files live in `.crewmux/state/boards/<name>.json` — do not edit them by hand.
@@ -340,17 +349,22 @@ proof tier on every claim (`runtime` only when you ran it and saw the output).
   to the human (`ask_user`) is `blocked` "waiting for you"; the answer is not recorded, so infer it from
   what the agents do next.
 - Banner: one line on the state of the team.
+- `"layout": "checklist"`; no `preview` blocks (that is for `progress`).
 
 ### Board recipe: progress
 
 - When: you are the `coordinator`; update the progress board every round. Name the board `progress` — not `plan`, that name is the planner's board.
 - `"kind": "plan"`. Columns = the `##` sections of the plan file, plus **Off plan**. A board holds at most
   12 columns: with more than 11 sections, merge the sections from the 11th on into one column (+ **Off plan**).
+- `"layout": "checklist"`: one column per main topic, one card per subtopic (plan item).
 - Cards: the plan item's text, `status` and a `tier`. `done` only when a passing `test_report` or an
   `approve` review covers it; an agent's "done" alone stays `active` with a note. Stuck items are `blocked`.
 - KPIs: `done` = `3/8`, `blocked`, `off plan`. Banner: one line, e.g. `on plan, 2 items stuck`. The `summary` board
   (above) is the other coordinator board; progress is about the plan only, summary about the talk.
 - You do not edit `plan.md` and do not add or remove plan items; report only.
+- Live preview: when the coder's report has a `preview` block (`before`, `after`, `path`, `changes`), copy it onto the
+  card verbatim. Never invent commits or changes; no block means no `preview`. Coders make one commit per plan item
+  to provide it.
 
 ### Board recipe: release (GO / NO-GO)
 

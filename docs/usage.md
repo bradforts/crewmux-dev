@@ -185,6 +185,12 @@ plan file / agent), when it was updated and by whom.
 - Boards agents write live in `.crewmux/state/boards/<name>.json`; `team` is never stored, it is rebuilt from events on every request.
 - Board kinds (`kind`) agents use: `plan` · `release` pre-release checks (columns Checks/Tests/Docs/Ship; the banner must start with `GO` or `NO-GO`) · `review` findings (BLOCKER/MAJOR/MINOR) · `debug` a bug hunt (symptom → hypotheses → evidence → fix) · `handoff` before compacting or handing over (done / in progress / next / questions / files) · agents get each layout from `guide("board <kind>")`.
 
+#### Checklist layout and live before/after previews
+
+A board with `layout: "checklist"` shows one column per main topic and one card per subtopic: done ☑ · active ◐ ·
+blocked ✕ · todo ☐. The coordinator's `summary` and `progress` boards use it. A card on `progress` can carry a
+`preview` (what changed, plus the commits before and after); see "Live before/after previews" in §3.1.
+
 #### The `plan` board from plan.md
 
 Write the plan as plain markdown in the project and open `crewmux board plan`; the page updates
@@ -286,6 +292,58 @@ delivery:
 
 > `worktree` mode: crewmux does not remove or merge worktrees yet — use `git worktree list` /
 > `git worktree remove <path>`.
+
+#### Live before/after previews
+
+Click a subtopic on the `progress` board: you see "What changed" as chips, and tabs Before | After | Side by side.
+Both versions run live: crewmux checks each commit out into a detached worktree under
+`.crewmux/state/previews/`, starts your app there and shows it in the page (before on `http://localhost:<port>`,
+after on `http://127.0.0.1:<port>`, so each keeps its own login). Coders make one commit per plan item to provide the two commits.
+Off by default; add a `preview` block to `config.yaml`:
+
+```yaml
+preview:
+  command: "node_modules/.bin/tsx server/index.ts"  # required; run with sh -c in the worktree
+  ready: "/"                    # path polled until HTTP < 500; default "/", timeout 90 s
+  env:                          # the ONLY extra env (default none)
+    MONGODB_URI: "mongodb://127.0.0.1:{servicePort}"
+    MONGODB_DB: "preview_{sha}"
+  share: [node_modules]         # default; symlinked from the project root into each worktree
+  setup: "npm ci"               # optional; runs once per worktree INSTEAD of share, 10 min timeout
+  service:                      # optional; started once per harness run
+    command: "node .crewmux/preview-mongo.mjs {servicePort}"
+    ready: "tcp"
+  idleMinutes: 10               # default; stop a preview nobody looked at for this long
+  maxRunning: 4                 # default; integer >= 2, most programs running at once
+```
+
+Placeholders in `command`, `env` and `service.command`: `{port}` (the preview's own port), `{sha}` (12 characters of
+the commit) and `{servicePort}`.
+
+**Isolation.** The program runs in a clean environment: only `PATH`, `HOME`, `PORT`, `NODE_ENV=development` and what
+you list under `env`. No `.env*` file is copied into the worktree, so it cannot reach your real database or keys.
+`crewmux doctor` warns when `env` points at a non-loopback host, or a name looks like a KEY, TOKEN, SECRET or PASSWORD.
+
+**Example: an app that needs MongoDB.** The `service` is a throwaway in-memory database, started once per run
+(`npm i -D mongodb-memory-server`). Each version uses its own database name, `preview_{sha}`:
+
+```js
+// .crewmux/preview-mongo.mjs
+import { MongoMemoryServer } from "mongodb-memory-server";
+await MongoMemoryServer.create({ instance: { port: Number(process.argv[2]), ip: "127.0.0.1" } });
+```
+
+Everything stops after `idleMinutes` unseen, at most `maxRunning` run at once (the oldest idle one is stopped to make
+room), and all stop on `crewmux down`. `crewmux board export` shows the chips and short shas with "live preview needs
+crewmux running".
+
+**Limits.**
+- The first click on a card starts the programs; give it up to `ready`'s 90 s (more with `setup`).
+- An old commit may need other dependencies than the project root: with `share` it uses the root's `node_modules`.
+  If they differ, use `setup` (slower, once per worktree).
+- An app that refuses framing (`X-Frame-Options`, CSP `frame-ancestors`) shows an "open in new tab" link instead.
+- With `isolation: shared`, another agent's commit may land between `before` and `after`; the comparison then
+  includes that change.
 
 ### 3.2 `agents/<id>.yaml`
 

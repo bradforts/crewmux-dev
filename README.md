@@ -38,7 +38,8 @@ delivers messages between them.
   every run): `team` is generated from what the agents do, `plan` follows your `plan.md`
   (`- [x]` / `- [~]` / `- [!]` + 🟢🟡🟠⚪), and agents write `release` (GO / NO-GO), `review`,
   `debug` and `handoff` boards with `update_board`. `crewmux board export <name>` saves one
-  self-contained HTML file to attach to a PR.
+  self-contained HTML file to attach to a PR. Checklist boards (one column per topic) can run
+  live before/after previews of each change; see [live previews](docs/usage.md#live-beforeafter-previews).
 - **Coordinator role** — `crewmux open coordinator` starts a role that reads every agent's messages
   in rounds and keeps a `summary` board (topics, decisions, open questions) and a `progress` board
   (the plan's items with status and proof). Project created before it? See

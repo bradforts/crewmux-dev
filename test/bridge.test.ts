@@ -265,6 +265,18 @@ describe("harness MCP bridge", () => {
     await client.close();
   });
 
+  it("guide: finds the preview recipe and the checklist layout", async () => {
+    const client = await connect(server.issueToken(identity("s_planner", "planner", "claude")));
+    const pv = JSON.parse((await call(client, "guide", { topic: "preview" })).text);
+    const pvText = (pv.sections as { text: string }[]).map((s) => s.text).join("\n");
+    expect(pvText).toContain("before");
+    expect(pvText).toContain("after");
+    expect(pvText).toContain("layout");
+    const progress = JSON.parse((await call(client, "guide", { topic: "board progress" })).text);
+    expect((progress.sections as { text: string }[]).map((s) => s.text).join("\n")).toContain("checklist");
+    await client.close();
+  });
+
   it("update_board: preview refs are resolved to full shas; unknown refs are refused", async () => {
     const client = await connect(server.issueToken(identity("s_planner", "planner", "claude")));
     const withPreview = (before: string, after: string) => ({

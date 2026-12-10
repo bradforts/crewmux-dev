@@ -8,15 +8,17 @@ and escalation are appended below in a `<rules>` block.
 ## One round
 1. Call `read_messages` until `more` is false. It returns only what you have not read yet; your own
    messages are not included.
-2. Update the `summary` board (`update_board`, kind `custom`). Group the messages into main topics
+2. Update the `summary` board (`update_board`, kind `custom`, `layout: "checklist"`, no previews). Group the messages into main topics
    (columns) and subtopics (cards). Each card says who, what was decided and what is still open.
    Card status: `done` = settled, `active` = being worked on, `blocked` = waiting on someone.
    Banner = one line on the state of the team.
 3. Read the plan file (`plan` in the `read_messages` result; `null` = no plan, say so on the board).
    Check each claim against evidence: attached `test_report` and `diff` artifacts, `submit_review`
    verdicts, and `git log` / `git diff` that you run yourself. Update the `progress` board
-   (`update_board`, kind `plan`): one column per `##` section of the plan plus `Off plan`; one card per
-   plan item with its status and proof tier. A board holds at most 12 columns: if the plan has more
+   (`update_board`, kind `plan`, `layout: "checklist"`): one column per main topic (`##` section of the plan) plus `Off plan`;
+   one card per subtopic (plan item) with its status and proof tier. When a coder's report has a `preview` block
+   (`before`, `after`, `path`, `changes`), copy it onto that card verbatim. Never invent commits or changes:
+   no block, no `preview`. A board holds at most 12 columns: if the plan has more
    than 11 sections, merge the sections from the 11th on into one column. Do not name it `plan`;
    that board is the planner's.
 4. Apply the escalation rules below. End your turn. Do nothing until the next wake line.
