@@ -281,6 +281,18 @@ describe("harness MCP bridge", () => {
     await client.close();
   });
 
+  it("ask_user: a path that does not start with / is refused", async () => {
+    const client = await connect(server.issueToken(identity("s_planner", "planner", "claude")));
+    bridgeDeps.resolveCommit = async (ref) => ref.padEnd(40, "0");
+    const r = await call(client, "ask_user", {
+      question: "q", base: "b1", path: "register", options: [{ id: "a", title: "t", commit: "o1" }],
+    });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/path/);
+    expect(messages()).toEqual([]);
+    await client.close();
+  });
+
   it("ask_user: the description tells a proposer to keep working", () => {
     expect(TOOL_DESCRIPTIONS.ask_user).toContain("end your turn");
     expect(TOOL_DESCRIPTIONS.ask_user).toContain("continue");

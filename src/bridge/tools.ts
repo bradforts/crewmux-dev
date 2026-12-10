@@ -298,7 +298,7 @@ export function createToolHandlers(deps: BridgeDeps, caller: CallerIdentity) {
       if (!input.options) return route(USER, "question", input.question);
       if (!input.base) throw new ToolError("options need a base: the git ref they are measured from");
       const parsed = Proposal.safeParse({ item: input.item, base: input.base, path: input.path, options: input.options });
-      if (!parsed.success) throw new ToolError(parsed.error.issues.map((i) => i.message).join("; "));
+      if (!parsed.success) throw new ToolError(parsed.error.issues.map((i) => (i.path.length ? `${i.path.join(".")}: ${i.message}` : i.message)).join("; "));
       let proposal = parsed.data;
       if (deps.resolveCommit) {
         const refs = [...new Set([proposal.base, ...proposal.options.map((o) => o.commit)])];

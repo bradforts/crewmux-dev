@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PagePath } from "./board.js";
 
 const Bullets = z.array(z.string().max(120)).max(3).default([]);
 
@@ -16,7 +17,7 @@ export const Proposal = z
   .object({
     item: z.string().max(300).optional(),
     base: z.string().min(1),
-    path: z.string().default("/"),
+    path: PagePath,
     options: z.array(ProposalOption).min(1).max(3),
   })
   .refine((p) => new Set(p.options.map((o) => o.id)).size === p.options.length, {

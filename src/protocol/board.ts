@@ -66,12 +66,15 @@ export type PreviewChange = z.infer<typeof PreviewChange>;
 /** A git ref: no leading "-" so it can never be read as an option by git. */
 const CommitRef = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._/~^-]{0,99}$/, 'commit ref: a sha, branch, tag or HEAD~n (no leading "-")');
 
+/** A page path of the previewed app: starts with "/", at most 300 chars, default "/". Shared by card previews and proposals. */
+export const PagePath = z.string().startsWith("/").max(300).default("/");
+
 /** What changed on a card, with the commits to render before/after previews from. */
 export const CardPreview = z.object({
   changes: z.array(PreviewChange).min(1).max(12),
   before: CommitRef.optional().describe('commit of the "before" state; the harness resolves it to a full sha'),
   after: CommitRef.optional().describe('commit of the "after" state'),
-  path: z.string().startsWith("/").max(300).default("/").describe("page path to preview"),
+  path: PagePath.describe("page path to preview"),
 });
 export type CardPreview = z.infer<typeof CardPreview>;
 
