@@ -45,7 +45,7 @@ h1{font-size:1.45rem;margin:0 0 4px;overflow-wrap:anywhere}
 .live i{width:8px;height:8px;border-radius:50%;background:var(--done);display:inline-block}
 .live.off i{background:var(--blocked)}
 .live.snap i{background:var(--todo)}
-.banner{border:1px solid currentColor;border-radius:12px;padding:10px 14px;margin:12px 0;font-size:.92rem;font-weight:600;overflow-wrap:anywhere}
+.banner{border:1px solid var(--line);border-left:4px solid var(--todo);border-radius:10px;padding:10px 14px;margin:12px 0;font-size:.92rem;line-height:1.5;color:var(--ink);overflow-wrap:anywhere}
 .nums{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
 .num{background:var(--panel);border:1px solid var(--line);border-left-width:4px;border-radius:12px;padding:8px 14px;min-width:120px;max-width:100%}
 .num b{display:block;font-size:1.4rem;line-height:1.2;overflow-wrap:anywhere}
@@ -86,9 +86,9 @@ svg.edges.labels{z-index:2}
 .side dl{margin:8px 0 0;display:grid;grid-template-columns:78px 1fr;gap:6px 10px;font-size:.88rem}
 .side dt{color:var(--muted)}
 .side dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
-.oos{background:var(--panel);border:1px dashed var(--line);border-radius:12px;padding:10px 14px;margin:16px 0;font-size:.88rem}
-.oos h2{font-size:.95rem;margin:0 0 6px;color:var(--muted)}
-.oos ul{margin:0;padding-left:20px}
+.oos{border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:16px 0;font-size:.88rem;color:var(--muted)}
+.oos summary{cursor:pointer;font-weight:600}
+.oos ul{margin:8px 0 0;padding-left:20px}
 .oos li{overflow-wrap:anywhere}
 .empty{color:var(--muted);padding:24px 18px}
 .list a{display:block;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:0 0 10px;color:inherit;text-decoration:none}
@@ -98,24 +98,35 @@ svg.edges.labels{z-index:2}
 .list b{overflow-wrap:anywhere}
 .list .kind{font-style:normal;font-weight:600;font-size:.72rem;color:var(--info);background:var(--infobg);border-radius:6px;padding:1px 7px;margin-left:8px;vertical-align:middle}
 /* checklist layout: tree on the left, detail with before/after frames on the right */
-.checklist{display:flex;gap:14px;align-items:stretch;min-height:560px}
-.tree{width:300px;flex:none;font-size:.88rem;line-height:1.5;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px;align-self:flex-start}
-.topic-head{display:flex;justify-content:space-between;gap:8px;width:100%;margin-top:8px;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:700;text-align:left;cursor:pointer}
-.topic-head:first-child{margin-top:0}
-.topic-head .tt{overflow-wrap:anywhere}
-.topic-count{color:var(--muted);font-weight:400;white-space:nowrap}
+.checklist{display:flex;gap:16px;align-items:flex-start}
+.tree{width:400px;flex:none;font-size:.95rem;line-height:1.5;display:flex;flex-direction:column;gap:10px}
+.topic{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 12px 8px}
+.topic.complete{opacity:.75}
+.topic-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;width:100%;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:650;text-align:left;cursor:pointer}
+.topic-head .tt{display:flex;gap:8px;align-items:flex-start;overflow-wrap:anywhere}
+.topic-head .chev{color:var(--muted);flex:none;width:1em;transition:transform .15s}
+.topic-head[aria-expanded="true"] .chev{transform:rotate(90deg)}
+.topic-count{color:var(--muted);font-weight:500;font-size:.85rem;white-space:nowrap}
 .topic-count .blocked{color:var(--blocked);font-weight:700;margin-right:6px}
-.g{display:inline-block;width:1.25em;flex:none}
-.bar{height:4px;background:var(--line);border-radius:2px;margin:3px 0 4px}
-.bar i{display:block;height:4px;background:var(--done);border-radius:2px}
-.item{display:flex;width:100%;padding:4px 6px 4px 18px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.bar{height:6px;background:var(--todobg);border-radius:3px;margin:10px 0 6px;overflow:hidden}
+.bar i{display:block;height:6px;background:var(--done);border-radius:3px}
+.subs{margin-top:4px}
+.g{flex:none;width:18px;height:18px;margin-top:2px;border-radius:50%;border:2px solid var(--todo);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;line-height:1;color:var(--panel)}
+.g[data-s="done"]{background:var(--done);border-color:var(--done)}
+.g[data-s="active"]{border-color:var(--active);background:linear-gradient(90deg,var(--active) 50%,transparent 50%)}
+.g[data-s="blocked"]{background:var(--blocked);border-color:var(--blocked)}
+.item{display:flex;gap:10px;align-items:flex-start;width:100%;padding:7px 8px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .item span{overflow-wrap:anywhere}
+.item.done>span:last-child{color:var(--muted)}
+.item.blocked>span:last-child{color:var(--blocked);font-weight:600}
 .item:hover{background:var(--todobg)}
-.item.sel{background:var(--activebg);outline:1px solid var(--active)}
-.panel{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;min-width:0}
+.item.sel{background:var(--activebg);box-shadow:inset 3px 0 0 var(--active)}
+.panel{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;min-width:0;position:sticky;top:12px}
+.panel.wide{min-height:560px}
+.pmeta{display:flex;flex-wrap:wrap;gap:6px;padding:0 16px 14px}
 .panel>.hint{color:var(--muted);margin:0;padding:8px 12px;font-size:.88rem;overflow-wrap:anywhere}
-.ph{padding:8px 12px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line);flex-wrap:wrap}
-.ph h2{margin:0;font-size:1.05rem;flex:1;overflow-wrap:anywhere}
+.ph{padding:14px 16px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.ph h2{margin:0;font-size:1.15rem;line-height:1.4;flex:1;overflow-wrap:anywhere}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .seg button{padding:5px 14px;border:0;background:none;color:inherit;font:inherit;font-size:.82rem;cursor:pointer}
 .seg button[aria-pressed="true"]{background:var(--ink);color:var(--panel)}
@@ -127,7 +138,7 @@ svg.edges.labels{z-index:2}
 .chg.removed{background:var(--blockedbg);color:var(--blocked)}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .chg.changed{background:#2a2110;color:#fbbf24}}
 :root[data-theme="dark"] .chg.changed{background:#2a2110;color:#fbbf24}
-.body{padding:12px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9rem}
+.body{padding:14px 16px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.95rem;line-height:1.65}
 .frames{flex:1;padding:12px;display:flex;gap:12px}
 .pane{flex:1;min-width:0;display:flex;flex-direction:column}
 .lbl{font-size:.78rem;font-weight:700;margin-bottom:4px}
@@ -143,6 +154,7 @@ svg.edges.labels{z-index:2}
   .tree{width:auto;align-self:stretch}
   .frames{flex-direction:column}
 }
+@media (max-width:900px){.checklist{flex-direction:column;align-items:stretch}.tree{width:auto}.panel{position:static}}
 @media (max-width:640px){
   .cols{grid-auto-flow:row;grid-auto-columns:auto;grid-template-columns:1fr;gap:18px;padding:12px 56px 12px 12px}
   .num{min-width:calc(50% - 5px);flex:1 1 calc(50% - 5px)}
@@ -164,7 +176,7 @@ svg.edges.labels{z-index:2}
     <div class="canvas"><div class="stage" id="stage"><svg class="edges" id="edges" aria-hidden="true"></svg><div class="cols" id="cols"></div><svg class="edges labels" id="labels" aria-hidden="true"></svg></div></div>
     <div class="checklist" id="checklist" hidden><nav class="tree" id="tree" aria-label="checklist"></nav><section class="panel" id="panel"></section></div>
   </div>
-  <section class="oos" id="oos" hidden><h2>Out of scope</h2><ul id="oosList"></ul></section>
+  <details class="oos" id="oos" hidden><summary id="oosSum">Out of scope</summary><ul id="oosList"></ul></details>
   <div class="list" id="list" hidden></div>
 </div>
 <script>
@@ -187,7 +199,8 @@ const $ = (id) => document.getElementById(id);
 // Exported file: the data is embedded (JSON, parsed — never evaluated); nothing is fetched.
 const snapshot = document.getElementById("board-snapshot");
 /** Checklist tree glyphs per card status. */
-const GLYPH = { done: "☑", active: "◐", blocked: "✕", todo: "☐", info: "☐" };
+const GLYPH = { done: "✓", active: "", blocked: "✕", todo: "", info: "" };
+const icon = (status) => h("span", { class: "g", "data-s": status, "aria-hidden": "true", text: GLYPH[status] || "" });
 const CHANGE = { new: "+ ", changed: "~ ", removed: "− " };
 const SIDES = { before: { label: "Before", starting: "starting the old version…", missing: "did not exist before" },
   after: { label: "After", starting: "starting the new version…", missing: "not built yet" } };
@@ -222,7 +235,10 @@ let board = null;
 let lastText = "";
 let selected = null;
 const hidden = new Set();
-/** Checklist UI state that must survive the 2.5 s re-render: folded topics (column ids) and the tab. */
+/**
+ * Checklist UI state that must survive the 2.5 s re-render: topics the human flipped (column ids) and
+ * the tab. A topic whose items are all done starts folded, so what is left stands out; a flip inverts that.
+ */
 const folded = new Set();
 let view = "after";
 /**
@@ -247,7 +263,7 @@ function render() {
   if (b.banner) {
     const st = statusOf(b.banner.status);
     banner.textContent = b.banner.text;
-    banner.style.color = `var(${st.c})`;
+    banner.style.borderLeftColor = `var(${st.c})`;
     banner.style.background = `var(${st.bg})`;
   }
   $("kpis").replaceChildren(...(b.kpis || []).map((k) => {
@@ -258,6 +274,7 @@ function render() {
   const cards = b.columns.flatMap((c) => c.cards);
   const oos = b.outOfScope || [];
   $("oos").hidden = !oos.length;
+  $("oosSum").textContent = `Out of scope (${oos.length})`;
   $("oosList").replaceChildren(...oos.map((t) => h("li", { text: t })));
   if (selected && !cards.some((c) => c.id === selected)) selected = null;
   const checklist = b.layout === "checklist";
@@ -334,22 +351,23 @@ function renderTree() {
   const topics = board.columns.map((col) => {
     const done = col.cards.filter((c) => c.status === "done").length, total = col.cards.length;
     const blocked = col.cards.filter((c) => c.status === "blocked").length;
-    const open = !folded.has(col.id);
+    const complete = total > 0 && done === total;
+    const open = complete === folded.has(col.id) || col.cards.some((c) => c.id === selected);
     // Folded, the ✕ items are out of sight: the header says so (a checklist must never hide failure).
     const head = h("button", { class: "topic-head", type: "button", "aria-expanded": String(open),
       "aria-label": `${col.title} — ${done}/${total} done${blocked ? `, ${blocked} blocked` : ""}` },
-      h("span", { class: "tt" }, h("span", { class: "g", text: total && done === total ? "☑" : "☐" }), col.title),
-      h("span", { class: "topic-count" }, !open && blocked ? h("span", { class: "blocked", text: `✕ ${blocked}` }) : null, `${done}/${total}`));
+      h("span", { class: "tt" }, h("span", { class: "chev", text: "›" }), h("span", { text: col.title })),
+      h("span", { class: "topic-count" }, !open && blocked ? h("span", { class: "blocked", text: `✕ ${blocked}` }) : null, `${done}/${total}` + (total ? ` · ${Math.round((done / total) * 100)}%` : "")));
     head.addEventListener("click", () => { folded.has(col.id) ? folded.delete(col.id) : folded.add(col.id); render(); });
     const bar = h("div", { class: "bar" }, h("i", { style: { width: `${total ? (done / total) * 100 : 0}%` } }));
     const subs = h("div", { class: "subs" }, ...col.cards.map((c) => {
-      const el = h("button", { class: "item" + (selected === c.id ? " sel" : ""), type: "button", "data-id": c.id, "aria-label": `${c.title} — ${statusOf(c.status).label}` },
-        h("span", { class: "g", text: GLYPH[c.status] || "☐" }), h("span", { text: c.title }));
+      const el = h("button", { class: `item ${c.status}` + (selected === c.id ? " sel" : ""), type: "button", "data-id": c.id, "aria-label": `${c.title} — ${statusOf(c.status).label}` },
+        icon(c.status), h("span", { text: c.title }));
       el.addEventListener("click", () => { selected = c.id; render(); });
       return el;
     }));
     subs.hidden = !open;
-    return h("div", { class: "topic" }, head, bar, subs);
+    return h("div", { class: "topic" + (complete ? " complete" : "") }, head, bar, subs);
   });
   $("tree").replaceChildren(...topics);
 }
@@ -391,6 +409,7 @@ function checklistDetail() {
   if (!c || detail.id !== c.id || detail.key !== key) {
     closeDetail();
     if (!c) {
+      panel.classList.remove("wide");
       panel.replaceChildren(h("div", { class: "ph" }, h("h2", { text: "Select an item" })),
         h("p", { class: "hint", text: "Pick a subtopic on the left to see what changed and the program before and after." }));
       return;
@@ -398,7 +417,8 @@ function checklistDetail() {
     detail.id = c.id;
     detail.key = key;
     detail.panes = c.preview ? { before: makePane("before"), after: makePane("after") } : null;
-    panel.replaceChildren(h("div", { class: "ph" }), h("div", { class: "changes" }), h("p", { class: "hint" }), h("p", { class: "body" }),
+    panel.classList.toggle("wide", !!c.preview);
+    panel.replaceChildren(h("div", { class: "ph" }), h("div", { class: "changes" }), h("p", { class: "hint" }), h("p", { class: "body" }), h("div", { class: "pmeta" }),
       h("div", { class: "frames" }, ...(detail.panes ? [detail.panes.before.root, detail.panes.after.root] : [])));
     if (c.preview && !snapshot) previewTick("POST");
   }
@@ -423,7 +443,9 @@ function paintDetail() {
     btn.addEventListener("click", () => { view = v; paintDetail(); });
     return btn;
   }));
-  panel.querySelector(".ph").replaceChildren(h("h2", { text: c.title }), pill(c.status), p ? seg : null);
+  panel.querySelector(".ph").replaceChildren(...[h("h2", { text: c.title }), pill(c.status), p ? seg : null].filter(Boolean));
+  const column = board.columns.find((col) => col.cards.some((x) => x.id === c.id));
+  panel.querySelector(".pmeta").replaceChildren(...[column && column.title, c.tier && TIER[c.tier], ...(c.tags || [])].filter(Boolean).map((t) => h("span", { class: "tag", text: t })));
   const changes = panel.querySelector(".changes");
   changes.hidden = !p;
   changes.replaceChildren(...(p ? [h("b", { text: "What changed" }), ...p.changes.map((x) => h("span", { class: "chg " + x.kind, text: (CHANGE[x.kind] || "") + x.text }))] : []));

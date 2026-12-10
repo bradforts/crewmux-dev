@@ -79,13 +79,13 @@ async function settle() {
 const texts = (doc: Window["document"], sel: string) => [...doc.querySelectorAll(sel)].map((e) => e.textContent ?? "");
 
 describe("board page: checklist layout", () => {
-  it("checklist: topics with done/total, subtopic glyphs, folding", async () => {
+  it("checklist: topics with done/total and %, subtopic status icons, folding", async () => {
     const { doc } = await load(snapshotHtml(template, checklist(), Date.UTC(2026, 11, 10)), "http://localhost/progress.html");
     const tree = doc.querySelector("#tree")!;
     expect(tree).not.toBeNull();
-    expect(texts(doc, "#tree .topic-count")).toEqual(["1/2", "0/1"]);
-    expect(texts(doc, "#tree .topic-head .g")).toEqual(["☐", "☐"]);
-    expect(texts(doc, "#tree .item .g")).toEqual(["☑", "◐", "☐"]);
+    expect(texts(doc, "#tree .topic-count")).toEqual(["1/2 · 50%", "0/1 · 0%"]);
+    expect([...doc.querySelectorAll("#tree .item .g")].map((g) => g.getAttribute("data-s"))).toEqual(["done", "active", "todo"]);
+    expect(texts(doc, "#tree .item .g")).toEqual(["✓", "", ""]);
     expect(tree.textContent).toContain("Sign-up page");
     // columns-only pieces are not shown
     expect(doc.querySelector(".canvas")!.hasAttribute("hidden")).toBe(true);
@@ -119,6 +119,31 @@ describe("board page: checklist layout", () => {
     await settle();
     expect(panel.textContent).toContain("only when the admin turns it on");
     expect(doc.querySelectorAll("#panel .chg")).toHaveLength(0);
+  });
+
+  it("a topic with every item done starts folded; clicking it opens it, and that survives a re-render", async () => {
+    const b = checklist();
+    b.columns[0]!.cards[1]!.status = "done";
+    const { doc } = await load(snapshotHtml(template, b, 1), "http://localhost/progress.html");
+    const subs = () => [...doc.querySelectorAll("#tree .subs")].map((e) => e.hasAttribute("hidden"));
+    expect(subs()).toEqual([true, false]);
+    expect(doc.querySelector("#tree .topic")!.classList.contains("complete")).toBe(true);
+    (doc.querySelector("#tree .topic-head") as unknown as HTMLElement).click();
+    await settle();
+    expect(subs()).toEqual([false, false]);
+    (doc.querySelector('#tree .item[data-id="t1"]') as unknown as HTMLElement).click();
+    await settle();
+    expect(subs()).toEqual([false, false]);
+  });
+
+  it("detail header has no stray text for a card without preview; its topic, proof and tags are shown", async () => {
+    const b = checklist();
+    Object.assign(b.columns[0]!.cards[1]!, { tier: "runtime", tags: ["api"] });
+    const { doc } = await load(snapshotHtml(template, b, 1), "http://localhost/progress.html");
+    (doc.querySelector('#tree .item[data-id="s2"]') as unknown as HTMLElement).click();
+    await settle();
+    expect(doc.querySelector("#panel .ph")!.textContent).toBe("Invite codeactive");
+    expect(texts(doc, "#panel .pmeta .tag")).toEqual(["1. Sign up with email", "🟢 runtime", "api"]);
   });
 
   it("card text is never parsed as HTML", async () => {
