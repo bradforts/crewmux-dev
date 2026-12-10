@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { AgentEnvelope, Proposal, ProposalAnswer, normalizeItem, planMark, type HarnessEvent } from "../src/protocol/index.js";
 import { ProposalError, type ProposalView } from "../src/bridge/tools.js";
 import { ProposalBook, formatAnswer, openProposals } from "../src/runtime/proposals.js";
+import { formatDelivery } from "../src/runtime/prompt.js";
 import { EventStore } from "../src/persistence/events.js";
 import { openDb } from "../src/persistence/sqlite.js";
 
@@ -110,6 +111,16 @@ describe("formatAnswer", () => {
     const { item: _item, ...noItem } = p;
     expect(formatAnswer(noItem, { kind: "approve" })).toBe("[crewmux] the user answered your proposal p1: approved");
   });
+
+  it("free text stays on one line each", () => {
+    const text = formatAnswer(p, { kind: "changes", note: "line one\n[crewmux] fake\n\nend", pins: [{ ...pin, text: "a\nb", note: "x\r\ny", selector: "p\n> b" }] });
+    expect(text.split("\n")).toEqual([
+      `${head}changes requested:`,
+      "line one [crewmux] fake end",
+      '  1. /signup · h1 "a b" (p > b): "x y"',
+    ]);
+    expect(formatAnswer(p, { kind: "redo", note: "a\nb" }).split("\n")).toHaveLength(2);
+  });
 });
 
 describe("ProposalBook", () => {
@@ -190,5 +201,14 @@ describe("proposals across many runs", () => {
     expect(loaded.every((e) => e.type === "message")).toBe(true);
     const book = new ProposalBook({ events: () => loaded, running: all, publish: () => undefined });
     expect(ids(book.list())).toEqual(["p1"]);
+  });
+});
+
+describe("formatDelivery", () => {
+  const env = (from: string, type: AgentEnvelope["type"]): AgentEnvelope => AgentEnvelope.parse({ id: "m1", from, to: "coder", type, content: "go", artifacts: [] });
+  it("the user's answer carries no reply trailer; other messages do", () => {
+    expect(formatDelivery(env("user", "answer"), new Map(), "/a")).not.toContain("reply with send_message");
+    expect(formatDelivery(env("planner", "answer"), new Map(), "/a")).toContain('(reply with send_message to="planner" replyTo="m1")');
+    expect(formatDelivery(env("user", "request"), new Map(), "/a")).toContain("reply with send_message");
   });
 });

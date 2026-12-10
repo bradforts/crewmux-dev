@@ -1,6 +1,6 @@
 import { GUIDE_FILES } from "../bridge/guide.js";
 import { sessionMarker } from "./resume.js";
-import { HARNESS_MCP_NAME, type AgentEnvelope, type ArtifactRef } from "../protocol/index.js";
+import { HARNESS_MCP_NAME, USER, type AgentEnvelope, type ArtifactRef } from "../protocol/index.js";
 
 export const DELIVERY_PREFIX = "[harness]";
 /** Starts every wake line the harness types into a watch role (see watch.ts). */
@@ -48,5 +48,7 @@ export function formatDelivery(e: AgentEnvelope, artifacts: ReadonlyMap<string, 
     const a = artifacts.get(id);
     return a ? `- ${id} (${a.kind}): ${artifactRoot}/${a.path}` : `- ${id} (unknown artifact)`;
   });
-  return [head, e.content, ...(files.length ? ["attachments:", ...files] : []), `(reply with send_message to="${e.from}" replyTo="${e.id}")`].join("\n");
+  // The human's answer to a proposal is an instruction to act on, not a message to answer.
+  const reply = e.from === USER && e.type === "answer" ? [] : [`(reply with send_message to="${e.from}" replyTo="${e.id}")`];
+  return [head, e.content, ...(files.length ? ["attachments:", ...files] : []), ...reply].join("\n");
 }

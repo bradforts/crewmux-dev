@@ -28,21 +28,24 @@ export function openProposals(events: HarnessEvent[], running: (role: string) =>
   return [...open.values()].filter((p) => running(p.from));
 }
 
+/** One line: the human's free text must not start new lines in the asker's terminal (no fake "[crewmux]" lines). */
+const flat = (s: string | undefined): string => (s ?? "").replace(/\s+/g, " ").trim();
+
 /** The text typed into the asker's terminal. */
 export function formatAnswer(p: ProposalView, a: ProposalAnswer): string {
   const head = `[crewmux] the user answered your proposal ${p.id}${p.item ? ` (${p.item})` : ""}: `;
   const lines: string[] = [];
-  const note = "note" in a ? a.note?.trim() : undefined;
+  const note = "note" in a ? flat(a.note) : undefined;
   const pins = "pins" in a ? a.pins : [];
   switch (a.kind) {
     case "pick": lines.push(`${head}option ${a.option.toUpperCase()}`); break;
     case "pick-with-changes": lines.push(`${head}option ${a.option.toUpperCase()}, with changes:`); break;
     case "approve": lines.push(`${head}approved`); break;
     case "changes": lines.push(`${head}changes requested:`); break;
-    case "redo": lines.push(`${head}none of these — make new options:`, a.note.trim()); break;
+    case "redo": lines.push(`${head}none of these — make new options:`, flat(a.note)); break;
   }
   if (a.kind !== "redo" && note) lines.push(note);
-  pins.forEach((pin, i) => lines.push(`  ${i + 1}. ${pin.path} · ${pin.tag} "${pin.text}" (${pin.selector}): "${pin.note}"`));
+  pins.forEach((pin, i) => lines.push(`  ${i + 1}. ${flat(pin.path)} · ${flat(pin.tag)} "${flat(pin.text)}" (${flat(pin.selector)}): "${flat(pin.note)}"`));
   return lines.join("\n");
 }
 
