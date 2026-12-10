@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { HarnessMcpServer } from "../src/bridge/mcp-server.js";
-import { ToolError, type BoardAccess, type PreviewAccess, type BridgeDeps, type CallerIdentity, type MessageAccess, type MessagePage } from "../src/bridge/tools.js";
+import { TOOL_DESCRIPTIONS, ToolError, type BoardAccess, type PreviewAccess, type BridgeDeps, type CallerIdentity, type MessageAccess, type MessagePage } from "../src/bridge/tools.js";
 import { EventBus } from "../src/core/event-bus.js";
 import { PathPolicy } from "../src/core/policy-engine.js";
 import { SessionRegistry } from "../src/core/session-registry.js";
@@ -236,6 +236,50 @@ describe("harness MCP bridge", () => {
       { from: "planner", to: "user", type: "question", content: "ship it?" },
     ]);
     await client.close();
+  });
+
+  it("ask_user: a plain question is unchanged", async () => {
+    const client = await connect(server.issueToken(identity("s_planner", "planner", "claude")));
+    await call(client, "ask_user", { question: "ship it?" });
+    expect(messages()[0]).toMatchObject({ type: "question", content: "ship it?" });
+    expect(messages()[0]).not.toHaveProperty("proposal");
+    await client.close();
+  });
+
+  it("ask_user: options resolve base and commits to full shas and record changed files", async () => {
+    const client = await connect(server.issueToken(identity("s_planner", "planner", "claude")));
+    bridgeDeps.resolveCommit = async (ref) => ({ b1: "1".repeat(40), o1: "2".repeat(40) })[ref];
+    bridgeDeps.changedFiles = async () => ["src/a.ts"];
+    const r = await call(client, "ask_user", {
+      question: "which sign-up page?", item: "หน้าสมัคร", base: "b1", path: "/register",
+      options: [{ id: "a", title: "Short form", pros: ["fast"], cons: [], commit: "o1" }],
+    });
+    expect(r.isError, r.text).toBe(false);
+    expect(messages()[0]!.proposal).toMatchObject({
+      base: "1".repeat(40), path: "/register", item: "หน้าสมัคร",
+      options: [{ id: "a", commit: "2".repeat(40), files: ["src/a.ts"], title: "Short form" }],
+    });
+    await client.close();
+  });
+
+  it("ask_user: options without base, an unknown ref, or duplicate ids are refused", async () => {
+    const client = await connect(server.issueToken(identity("s_planner", "planner", "claude")));
+    bridgeDeps.resolveCommit = async (ref) => (ref === "nope" ? undefined : ref.padEnd(40, "0"));
+    const opt = (id: string, commit = "o1") => ({ id, title: "t", commit });
+    const noBase = await call(client, "ask_user", { question: "q", options: [opt("a")] });
+    const unknown = await call(client, "ask_user", { question: "q", base: "b1", options: [opt("a", "nope")] });
+    const dup = await call(client, "ask_user", { question: "q", base: "b1", options: [opt("a"), opt("a", "o2")] });
+    expect([noBase.isError, unknown.isError, dup.isError]).toEqual([true, true, true]);
+    expect(noBase.text).toMatch(/base/);
+    expect(unknown.text).toMatch(/is not a commit in this repository/);
+    expect(dup.text).toMatch(/unique/);
+    expect(messages()).toEqual([]);
+    await client.close();
+  });
+
+  it("ask_user: the description tells a proposer to keep working", () => {
+    expect(TOOL_DESCRIPTIONS.ask_user).toContain("end your turn");
+    expect(TOOL_DESCRIPTIONS.ask_user).toContain("continue");
   });
 
   it("guide: lists topics, and returns the matching manual sections for a question", async () => {

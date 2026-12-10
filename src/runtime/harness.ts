@@ -27,7 +27,7 @@ import { launchCwd, Readiness, wakeLine, WatchScheduler } from "./watch.js";
 import { MessageFeed } from "./message-feed.js";
 import type { WatchConfig } from "../config/schema.js";
 import { PreviewManager, referencedShas } from "./previews.js";
-import { resolveCommit } from "../workspace/git.js";
+import { changedFiles, resolveCommit } from "../workspace/git.js";
 
 
 export interface HarnessOptions {
@@ -108,6 +108,7 @@ export class Harness {
       compact: (by, target, focus) => this.compact(target, { by, focus }),
       boards: this.boardAccess(),
       resolveCommit: (ref) => resolveCommit(config.root, ref),
+      changedFiles: (base, commit) => changedFiles(config.root, base, commit),
       messages: this.feed,
     }, onCall, (caller) => this.readiness.request(caller.sessionId));
   }

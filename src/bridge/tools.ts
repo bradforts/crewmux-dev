@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { z } from "zod";
-import { ArtifactKind, BoardContent, BoardName, CHECKLIST_BOARDS, MessageType, newId, PLAN_BOARD, ReviewVerdict, TEAM_BOARD, USER, type AgentEnvelope, type Board, type BoardSummary } from "../protocol/index.js";
+import { ArtifactKind, BoardContent, BoardName, CHECKLIST_BOARDS, MessageType, newId, PLAN_BOARD, Proposal, ProposalOption, ReviewVerdict, TEAM_BOARD, USER, type AgentEnvelope, type Board, type BoardSummary } from "../protocol/index.js";
 import type { EventBus } from "../core/event-bus.js";
 import type { PathPolicy } from "../core/policy-engine.js";
 import type { SessionRegistry } from "../core/session-registry.js";
@@ -108,6 +108,8 @@ export interface BridgeDeps {
   boards?: BoardAccess;
   /** Resolves a git ref of the project to its full commit sha, or undefined when it is not a commit. */
   resolveCommit?: (ref: string) => Promise<string | undefined>;
+  /** Files a commit changes relative to a base (at most 20), for the boxes of a proposal. */
+  changedFiles?: (base: string, commit: string) => Promise<string[]>;
   /** The team message feed behind read_messages. */
   messages?: MessageAccess;
   /** Clock for timestamps the bridge sets itself (board updatedAt). Default Date.now. */
@@ -156,6 +158,11 @@ export const TOOL_INPUTS = {
   },
   ask_user: {
     question: z.string().min(1),
+    item: z.string().max(300).optional().describe("The plan item this proposal is for (same text as on the plan board)"),
+    base: z.string().optional().describe("Git ref the options are measured from; required with options"),
+    path: z.string().optional().describe('Page of the app the options change, default "/"'),
+    options: z.array(ProposalOption.omit({ files: true }).extend({ pros: z.array(z.string().max(120)).max(3).optional(), cons: z.array(z.string().max(120)).max(3).optional() })).min(1).max(3).optional()
+      .describe("1-3 options, ids a/b/c, each a commit the human can preview"),
   },
   compact: {
     target: z.string().optional().describe("Role to compact; omit for yourself"),
@@ -178,7 +185,10 @@ export const TOOL_DESCRIPTIONS: Record<keyof typeof TOOL_INPUTS, string> = {
   send_message: "Send a message to another agent role (or the user). It is typed into that agent's session. Never contact agents any other way.",
   submit_review: "Send your review verdict to the role whose work you reviewed.",
   report_artifact: "Register a file you produced (diff, test report, analysis, ...) so you can attach it to a message by id.",
-  ask_user: "Ask the human a question. The answer arrives later as normal input; end your turn after asking.",
+  ask_user:
+    "Ask the human a question. The answer arrives later as normal input. A plain question: end your turn after asking. " +
+    "With `options` (each a commit, plus `base`) it is a proposal: the human picks on the progress page; continue with work that does not depend on it; " +
+    "a newer proposal for the same item replaces the old one.",
   compact:
     "Compact an agent's conversation (yours by default) to save tokens. It runs after the target's current turn. " +
     "Use at task boundaries — after a task is finished and reported, before unrelated new work, after reading long logs/diffs — " +
@@ -257,8 +267,31 @@ export function createToolHandlers(deps: BridgeDeps, caller: CallerIdentity) {
       return { artifactId: ref.id };
     },
 
-    ask_user(input: Inputs["ask_user"]) {
-      return route(USER, "question", input.question);
+    async ask_user(input: Inputs["ask_user"]) {
+      if (!input.options) return route(USER, "question", input.question);
+      if (!input.base) throw new ToolError("options need a base: the git ref they are measured from");
+      const parsed = Proposal.safeParse({ item: input.item, base: input.base, path: input.path, options: input.options });
+      if (!parsed.success) throw new ToolError(parsed.error.issues.map((i) => i.message).join("; "));
+      let proposal = parsed.data;
+      if (deps.resolveCommit) {
+        const refs = [...new Set([proposal.base, ...proposal.options.map((o) => o.commit)])];
+        const shas = await mapLimit(refs, RESOLVE_CONCURRENCY, deps.resolveCommit);
+        const resolved = new Map(refs.map((ref, i) => [ref, shas[i]]));
+        const sha = (ref: string) => {
+          const full = resolved.get(ref);
+          if (!full) throw new ToolError(`"${ref}" is not a commit in this repository`);
+          return full;
+        };
+        const base = sha(proposal.base);
+        const options = proposal.options.map((o) => ({ ...o, commit: sha(o.commit) }));
+        proposal = { ...proposal, base, options };
+      }
+      const changed = deps.changedFiles;
+      if (changed) {
+        const files = await mapLimit(proposal.options, RESOLVE_CONCURRENCY, (o) => changed(proposal.base, o.commit));
+        proposal = { ...proposal, options: proposal.options.map((o, i) => ({ ...o, files: files[i]!.slice(0, 20) })) };
+      }
+      return route(USER, "question", input.question, { proposal });
     },
 
     async compact(input: Inputs["compact"]) {

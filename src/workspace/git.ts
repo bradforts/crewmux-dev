@@ -18,3 +18,14 @@ export async function resolveCommit(root: string, ref: string): Promise<string |
     return undefined; // non-zero exit: not a commit (or not a repository)
   }
 }
+
+/** Files a commit changes relative to `base` (at most 20); empty when git cannot say. */
+export async function changedFiles(root: string, base: string, commit: string): Promise<string[]> {
+  if (base.startsWith("-") || commit.startsWith("-")) return [];
+  try {
+    const out = await git(root, "diff", "--name-only", base, commit);
+    return out.split("\n").filter(Boolean).slice(0, 20);
+  } catch {
+    return [];
+  }
+}
