@@ -186,18 +186,21 @@ describe("proposals across many runs", () => {
     expect(ids(openProposals([proposal("r", "p1", "coder"), proposal("r", "p2", "coder")], all))).toEqual(["p2"]);
   });
 
-  it("a proposal from two runs back is still listed (EventStore.messages across runs)", () => {
+  it("a proposal from two runs back is still listed; the store loads only proposals and answers (EventStore.proposalMessages)", () => {
     const store = new EventStore(openDb(":memory:"));
     const events = [
       proposal("r1", "p1", "coder"),
       ev("r1", { id: "m1", from: "coder", to: "planner", type: "request", content: "x" }),
       ev("r2", { id: "m2", from: "coder", to: "planner", type: "request", content: "y" }),
       ev("r3", { id: "m3", from: "coder", to: "planner", type: "request", content: "z" }),
+      ev("r3", { id: "q1", from: "coder", to: "user", type: "question", content: "plain?" }),
+      ev("r3", { id: "a1", from: "user", to: "coder", type: "answer", replyTo: "p0", content: "ok" }),
+      ev("r3", { id: "a2", from: "user", to: "coder", type: "answer", content: "no replyTo" }),
     ];
     store.append({ type: "run.status", id: "s1", ts: 1, runId: "r1", status: "started", project: "p" });
     for (const e of events) store.append(e);
-    const loaded = store.messages();
-    expect(loaded).toHaveLength(4);
+    const loaded = store.proposalMessages();
+    expect(loaded.map((e) => e.type === "message" && e.envelope.id)).toEqual(["p1", "a1"]);
     expect(loaded.every((e) => e.type === "message")).toBe(true);
     const book = new ProposalBook({ events: () => loaded, running: all, publish: () => undefined });
     expect(ids(book.list())).toEqual(["p1"]);

@@ -1,6 +1,13 @@
 import { newId, normalizeItem, USER, type AgentEnvelope, type HarnessEvent, type ProposalAnswer } from "../protocol/index.js";
 import { ProposalError, type ProposalAccess, type ProposalView } from "../bridge/tools.js";
 
+/** The only messages that decide whether a proposal is open: a proposal to the user, or the user's answer to one. */
+export function isProposalEvent(e: HarnessEvent): boolean {
+  if (e.type !== "message") return false;
+  const m = e.envelope;
+  return (m.to === USER && m.type === "question" && !!m.proposal) || (m.from === USER && m.type === "answer" && !!m.replyTo);
+}
+
 /**
  * Proposals the human has not answered yet, oldest first. A proposal is a `question` to the user
  * that carries options. It stays open until an `answer` from the user replies to it, a newer

@@ -37,9 +37,19 @@ export class EventStore {
     this.insert.run(e.id, e.ts, e.runId, e.type, JSON.stringify(e));
   }
 
-  /** Every `message` event of every run, oldest first (parses only those rows). */
-  messages(): HarnessEvent[] {
-    return (this.db.prepare("SELECT body FROM events WHERE type = 'message' ORDER BY seq").all() as { body: string }[]).map((r) => HarnessEvent.parse(JSON.parse(r.body)));
+  /**
+   * The `message` events of every run that decide which proposals are open, oldest first: questions to
+   * the user that carry a proposal, and the user's answers that reply to one. Filtered in SQL, so the
+   * rest of the log (every message ever sent) is neither parsed nor kept in memory.
+   */
+  proposalMessages(): HarnessEvent[] {
+    const rows = this.db.prepare(
+      `SELECT body FROM events WHERE type = 'message' AND (
+         (json_extract(body, '$.envelope.to') = 'user' AND json_extract(body, '$.envelope.type') = 'question' AND json_extract(body, '$.envelope.proposal') IS NOT NULL)
+         OR (json_extract(body, '$.envelope.from') = 'user' AND json_extract(body, '$.envelope.type') = 'answer' AND json_extract(body, '$.envelope.replyTo') IS NOT NULL)
+       ) ORDER BY seq`,
+    ).all() as { body: string }[];
+    return rows.map((r) => HarnessEvent.parse(JSON.parse(r.body)));
   }
 
   replay(runId: string): HarnessEvent[] {

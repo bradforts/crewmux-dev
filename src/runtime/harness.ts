@@ -27,7 +27,7 @@ import { launchCwd, Readiness, wakeLine, WatchScheduler } from "./watch.js";
 import { MessageFeed } from "./message-feed.js";
 import type { WatchConfig } from "../config/schema.js";
 import { PreviewManager, referencedShas } from "./previews.js";
-import { ProposalBook } from "./proposals.js";
+import { isProposalEvent, ProposalBook } from "./proposals.js";
 import { changedFiles, resolveCommit } from "../workspace/git.js";
 
 
@@ -76,7 +76,7 @@ export class Harness {
   /** Browser credential for the board pages; one per run, never logged (written 0600 to state/board-view.json). */
   private readonly boardToken = randomBytes(32).toString("base64url");
   private readonly boards: ProjectBoards;
-  /** Every message of every run, then each new one: open proposals outlive restarts, and polling never re-reads the store. */
+  /** Proposals and the answers to them, of every run, then each new one: open proposals outlive restarts, and polling never re-reads the store. */
   private readonly messageLog: HarnessEvent[] = [];
   private readonly proposalBook = new ProposalBook({
     events: () => this.messageLog,
@@ -129,7 +129,7 @@ export class Harness {
   async start(): Promise<void> {
     this.db = openDb(this.opts.dbFile ?? join(this.config.dir, "state", "harness.db"));
     const store = (this.store = new EventStore(this.db));
-    this.messageLog.push(...store.messages()); // before subscribing, so nothing is counted twice
+    for (const e of store.proposalMessages()) this.messageLog.push(e); // before subscribing, so nothing is counted twice
     this.bus.addSink((e) => store.append(e));
     this.bus.subscribe((e) => this.onEvent(e));
     await this.mcp.start();
@@ -332,7 +332,7 @@ export class Harness {
   private onEvent(e: HarnessEvent): void {
     if (e.type === "artifact.created") this.artifacts.set(e.artifact.id, e.artifact);
     if (e.type === "message") {
-      this.messageLog.push(e);
+      if (isProposalEvent(e)) this.messageLog.push(e);
       this.feed.add(e);
       this.scheduler.onMessage(e.envelope.from, e.ts);
       this.deliver(e.envelope); // queued before any wake below, so a watcher gets the message first
