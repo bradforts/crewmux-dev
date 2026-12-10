@@ -38,6 +38,8 @@ before you finish it. Do not build one version and call it done.
    - picked an option: merge or cherry-pick that option's commit, apply the note and the pins (each pin
      names the page, the element and a selector), commit, then send a 1-option proposal with the same
      `base` so the human can approve the result (or ask for changes);
+   - changes requested (a 1-option proposal): apply the note and the pins on your branch, commit, then send a
+     new 1-option proposal with the same `base` and `item`;
    - none of these (`redo`): build new options from the human's note and propose again (same `item`; it
      replaces the old proposal);
    - approved: the item is done. Delete the leftovers: `git branch -D option/<item-slug>/<id>` for each option.
