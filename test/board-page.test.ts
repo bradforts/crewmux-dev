@@ -400,6 +400,11 @@ describe("board page: proposals", () => {
     });
     return { ...page, sent };
   };
+  /** The final answer takes two clicks: arm, then confirm. */
+  const final = (doc: Window["document"], scope: string, text: string) => {
+    button(doc, scope, text).click();
+    button(doc, scope, "กดอีกครั้งเพื่อยืนยัน").click();
+  };
   const button = (doc: Window["document"], scope: string, text: string) =>
     [...doc.querySelectorAll(`${scope} button`)].find((b) => b.textContent === text) as unknown as HTMLElement;
 
@@ -412,9 +417,9 @@ describe("board page: proposals", () => {
     expect(texts(doc, '[data-proposal="q1"] .opt[data-opt="b"] .con')).toEqual(["✗ wide", "✗ busy"]);
     expect(texts(doc, '[data-proposal="q1"] .opt[data-opt="b"] .files')).toEqual(["src/signup.tsx"]);
     expect(doc.querySelector('[data-proposal="q1"]')!.textContent).toContain("coder");
-    expect(texts(doc, '[data-proposal="q1"] .opt[data-opt="a"] button')).toEqual(["ดูตัวอย่าง", "เลือก", "เลือก แต่ขอแก้…"]);
+    expect(texts(doc, '[data-proposal="q1"] .opt[data-opt="a"] button')).toEqual(["ดูตัวอย่าง", "เลือก แต่ขอแก้…", "✓ เลือกแบบนี้"]);
     // a 1-option proposal: approve / ask for changes, no redo
-    expect(texts(doc, '[data-proposal="q2"] .opt button')).toEqual(["ดูตัวอย่าง", "อนุมัติ", "ขอแก้…"]);
+    expect(texts(doc, '[data-proposal="q2"] .opt button')).toEqual(["ดูตัวอย่าง", "ขอแก้…", "✓ อนุมัติ"]);
     expect(button(doc, '[data-proposal="q2"]', "ไม่เอาสักแบบ — คิดใหม่")).toBeUndefined();
     expect(button(doc, '[data-proposal="q1"]', "ไม่เอาสักแบบ — คิดใหม่")).toBeDefined();
   });
@@ -430,7 +435,7 @@ describe("board page: proposals", () => {
 
   it("pick sends {kind:'pick', option} with JSON content-type, then shows sent", async () => {
     const { doc, sent } = await open([proposal()]);
-    button(doc, '[data-proposal="q1"] .opt[data-opt="b"]', "เลือก").click();
+    final(doc, '[data-proposal="q1"] .opt[data-opt="b"]', "✓ เลือกแบบนี้");
     await settle();
     expect(sent).toHaveLength(1);
     expect(sent[0]!.url).toBe("/board/proposals/q1/answer?t=x");
@@ -441,9 +446,27 @@ describe("board page: proposals", () => {
     expect([...doc.querySelectorAll('[data-proposal="q1"] button')].every((b) => b.hasAttribute("disabled"))).toBe(true);
   });
 
+  it("approve sits apart and needs a second click: one click only arms it, and the arm lapses", async () => {
+    const t = await open([proposal({ options: [proposal().options[0]] })]);
+    const fin = () => t.doc.querySelector('[data-proposal="q1"] .final')!;
+    expect(fin().textContent).toBe("✓ อนุมัติ");
+    expect(fin().previousElementSibling!.textContent).toBe("ขอแก้…"); // last in the row, after the other buttons
+    (fin() as unknown as HTMLElement).click();
+    await settle();
+    expect(t.sent).toHaveLength(0);
+    expect(fin().textContent).toBe("กดอีกครั้งเพื่อยืนยัน");
+    expect(fin().classList.contains("armed")).toBe(true);
+    await t.advance(4000);
+    expect(fin().textContent).toBe("✓ อนุมัติ");
+    (fin() as unknown as HTMLElement).click();
+    (fin() as unknown as HTMLElement).click();
+    await settle();
+    expect(t.sent).toHaveLength(1);
+  });
+
   it("approve sends {kind:'approve'} for a 1-option proposal", async () => {
     const { doc, sent } = await open([proposal({ options: [proposal().options[0]] })]);
-    button(doc, '[data-proposal="q1"]', "อนุมัติ").click();
+    final(doc, '[data-proposal="q1"]', "✓ อนุมัติ");
     await settle();
     expect(JSON.parse(String(sent[0]!.init!.body))).toEqual({ kind: "approve" });
   });
@@ -491,10 +514,10 @@ describe("board page: proposals", () => {
   it("server error text is shown", async () => {
     const msg = "the coder is not running — open it, then answer";
     const { doc } = await open([proposal()], () => new Response(JSON.stringify({ error: msg }), { status: 409 }));
-    button(doc, '[data-proposal="q1"] .opt[data-opt="a"]', "เลือก").click();
+    final(doc, '[data-proposal="q1"] .opt[data-opt="a"]', "✓ เลือกแบบนี้");
     await settle();
     expect(doc.querySelector('[data-proposal="q1"] .pstate')!.textContent).toBe(msg);
-    expect(button(doc, '[data-proposal="q1"] .opt[data-opt="a"]', "เลือก").hasAttribute("disabled")).toBe(false);
+    expect(button(doc, '[data-proposal="q1"] .opt[data-opt="a"]', "✓ เลือกแบบนี้").hasAttribute("disabled")).toBe(false);
   });
 });
 
@@ -541,6 +564,11 @@ describe("board page: pointing and pins", () => {
       return { el, stub: el ? stubs.get(el) : undefined };
     };
     return { ...page, sent, frame, stubs };
+  };
+  /** The final answer takes two clicks: arm, then confirm. */
+  const final = (doc: Window["document"], scope: string, text: string) => {
+    button(doc, scope, text).click();
+    button(doc, scope, "กดอีกครั้งเพื่อยืนยัน").click();
   };
   const button = (doc: Window["document"], scope: string, text: string) =>
     [...doc.querySelectorAll(`${scope} button`)].find((b) => b.textContent === text) as unknown as HTMLElement;
@@ -709,7 +737,7 @@ describe("board page: pointing and pins", () => {
     });
     button(t.doc, '[data-proposal="q1"] .opt[data-opt="b"]', "ดูตัวอย่าง").click();
     await settle();
-    button(t.doc, '[data-proposal="q1"] .opt[data-opt="a"]', "เลือก").click();
+    final(t.doc, '[data-proposal="q1"] .opt[data-opt="a"]', "✓ เลือกแบบนี้");
     await settle();
     for (const m of ["500", "throw"] as const) {
       mode = m;
@@ -733,13 +761,13 @@ describe("board page: pointing and pins", () => {
     const w = t.win as unknown as { fetch: (u: string, i?: RequestInit) => Promise<Response> };
     const orig = w.fetch;
     w.fetch = (u, i) => u.includes("/answer") ? gate.then(() => orig(u, i)) : orig(u, i);
-    button(t.doc, '[data-proposal="q1"] .opt[data-opt="a"]', "เลือก").click();
+    final(t.doc, '[data-proposal="q1"] .opt[data-opt="a"]', "✓ เลือกแบบนี้");
     await settle();
     list = [proposal(), proposal({ id: "q2", question: "Another?", item: undefined })]; // the list changes: proposals re-render
     await t.advance(2500);
     expect(t.doc.querySelectorAll("[data-proposal]")).toHaveLength(2);
     expect([...t.doc.querySelectorAll('[data-proposal="q1"] button')].every((b) => b.hasAttribute("disabled"))).toBe(true);
-    expect(button(t.doc, '[data-proposal="q2"]', "เลือก").hasAttribute("disabled")).toBe(false);
+    expect(button(t.doc, '[data-proposal="q2"]', "✓ เลือกแบบนี้").hasAttribute("disabled")).toBe(false);
     release();
     await settle();
     expect(t.sent).toHaveLength(1);

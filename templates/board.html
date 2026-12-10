@@ -163,6 +163,8 @@ svg.edges.labels{z-index:2}
 .prop button,.pvclose,.pinbox button{padding:5px 12px;border:1px solid var(--line);border-radius:8px;background:none;color:inherit;font:inherit;font-size:.85rem;cursor:pointer}
 .prop button.go,.pinbox button.go,.pinbox button[aria-pressed="true"]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
 .prop button:disabled,.pinbox button:disabled{opacity:.5;cursor:default}
+.opt .acts .final{margin-left:auto;background:var(--done);border-color:var(--done);color:var(--panel);font-weight:600}
+.opt .acts .final.armed{background:var(--active);border-color:var(--active)}
 .pinbox{padding:12px 16px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
 .pinbox .pinhint{margin:0;color:var(--muted);font-size:.85rem;overflow-wrap:anywhere}
 .pin{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -870,6 +872,26 @@ async function answer(p, body) {
   renderProposals();
 }
 
+/**
+ * The final answer (approve / pick) sits apart on the right and takes two clicks: the first arms it ("กดอีกครั้งเพื่อยืนยัน"),
+ * the second sends. Armed state survives re-renders and lapses after CONFIRM_MS.
+ */
+const CONFIRM_MS = 4000;
+const armed = new Map(); // `${proposal}/${option}` → timer
+function confirmBtn(btn, key, text, send) {
+  const b = btn(armed.has(key) ? "กดอีกครั้งเพื่อยืนยัน" : text, () => {
+    if (armed.has(key)) {
+      clearTimeout(armed.get(key));
+      armed.delete(key);
+      send();
+      return;
+    }
+    armed.set(key, setTimeout(() => { armed.delete(key); renderProposals(); }, CONFIRM_MS));
+    renderProposals();
+  }, "go final" + (armed.has(key) ? " armed" : ""));
+  return b;
+}
+
 function proposalEl(p) {
   const sent = sentIds.has(p.id);
   const down = p.running === false;
@@ -887,9 +909,9 @@ function proposalEl(p) {
     previewsOn !== true && o.files && o.files.length ? h("div", { class: "files", text: o.files.join("\n"), style: { "white-space": "pre-line" } }) : null,
     h("div", { class: "acts" },
       btn("ดูตัวอย่าง", () => openOption(p, o, false)),
-      ...(single
-        ? [btn("อนุมัติ", () => answer(p, { kind: "approve" }), "go"), btn("ขอแก้…", () => openOption(p, o, true))]
-        : [btn("เลือก", () => answer(p, { kind: "pick", option: o.id }), "go"), btn("เลือก แต่ขอแก้…", () => openOption(p, o, true))]))));
+      btn(single ? "ขอแก้…" : "เลือก แต่ขอแก้…", () => openOption(p, o, true)),
+      confirmBtn(btn, `${p.id}/${o.id}`, single ? "✓ อนุมัติ" : "✓ เลือกแบบนี้",
+        () => answer(p, single ? { kind: "approve" } : { kind: "pick", option: o.id })))));
   const state = h("p", { class: "pstate" + (failures.has(p.id) ? " err" : ""), role: "status", text: sent ? "ส่งแล้ว — รอทีมส่งเวอร์ชันใหม่" : failures.get(p.id) || (down ? downHint(p) : "") });
   state.hidden = !state.textContent;
   let redo = null;
