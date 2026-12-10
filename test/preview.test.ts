@@ -557,6 +557,11 @@ describe("previews in the harness (pure parts)", () => {
     expect(referencedShas(boards)).toEqual(new Set([A, B, C]));
   });
 
+  it("referencedShas keeps the base and every option commit of open proposals", () => {
+    const D = "d".repeat(40);
+    expect(referencedShas([], [{ base: A, options: [{ commit: B }, { commit: C }] }, { base: A, options: [{ commit: D }] }])).toEqual(new Set([A, B, C, D]));
+  });
+
   it("describe prints preview events", () => {
     const base = { id: "e", ts: 0, runId: "r" };
     const lines = ([

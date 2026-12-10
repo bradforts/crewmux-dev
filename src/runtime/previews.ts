@@ -10,9 +10,19 @@ import type { Board } from "../protocol/index.js";
 import { git } from "../workspace/git.js";
 import { startPickerProxy, type PickerProxy } from "./preview-proxy.js";
 
-/** Every before/after sha of every card on these boards: what prune keeps. */
-export function referencedShas(boards: Board[]): Set<string> {
+/** A proposal's commits: its base and every option's commit. They are on no board, but its previews must live while it is open. */
+export interface ProposalShas {
+  base: string;
+  options: { commit: string }[];
+}
+
+/** Every before/after sha of every card on these boards, plus the base and option commits of the open proposals: what prune keeps. */
+export function referencedShas(boards: Board[], proposals: ProposalShas[] = []): Set<string> {
   const shas = new Set<string>();
+  for (const p of proposals) {
+    shas.add(p.base);
+    for (const o of p.options) shas.add(o.commit);
+  }
   for (const b of boards) {
     for (const col of b.columns) {
       for (const card of col.cards) {

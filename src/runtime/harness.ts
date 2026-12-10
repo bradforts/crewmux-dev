@@ -142,7 +142,7 @@ export class Harness {
     if (this.previews) {
       const previews = this.previews;
       // A crashed run left programs (pid files) and worktrees behind: kill them, drop the unreferenced ones.
-      await previews.recover(referencedShas(this.authoredBoards())).catch((err: unknown) => this.warn("preview recovery", err));
+      await previews.recover(this.keptShas()).catch((err: unknown) => this.warn("preview recovery", err));
       this.sweepTimer = setInterval(() => previews.sweep().catch((err: unknown) => this.warn("preview sweep", err)), 30_000);
     }
   }
@@ -283,10 +283,15 @@ export class Harness {
     return boards;
   }
 
-  /** Drop the previews of shas no board references any more. */
+  /** What no prune may touch: the shas on authored boards and those of the open proposals. */
+  private keptShas(): Set<string> {
+    return referencedShas(this.authoredBoards(), this.proposalBook.list());
+  }
+
+  /** Drop the previews of shas no board and no open proposal references any more. */
   private async prunePreviews(): Promise<void> {
     if (!this.previews) return;
-    await this.previews.prune(referencedShas(this.authoredBoards()));
+    await this.previews.prune(this.keptShas());
   }
 
   /** Every role in roles.yaml (as it is on disk now) with its current status, for `crewmux status`. */
