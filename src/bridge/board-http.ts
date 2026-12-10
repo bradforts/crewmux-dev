@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { BoardName } from "../protocol/index.js";
-import type { BoardAccess, PreviewAccess, PreviewStatus } from "./tools.js";
+import { BoardName, ProposalAnswer } from "../protocol/index.js";
+import { ProposalError, type BoardAccess, type PreviewAccess, type PreviewStatus } from "./tools.js";
 
 /**
  * Read-only board pages on the harness HTTP server (same 127.0.0.1 port as /mcp):
@@ -11,14 +11,19 @@ import type { BoardAccess, PreviewAccess, PreviewStatus } from "./tools.js";
  *
  *   GET|POST|DELETE /board/<name>/preview/<cardId> → live preview status / start / release (see servePreview)
  *
+ *   GET /board/proposals.json                          → open proposals
+ *   POST /board/proposals/<id>/answer                  → the human's answer (the only write route; same-origin JSON only)
+ *   GET|POST|DELETE /board/proposals/<id>/preview/<optionId> → live preview of base vs option commit
+ *
  * Every route needs ?t=<view token>. The page passes its own ?t= on to the JSON fetch.
  * Returns false when the path is not a board route (the caller answers 404 / handles /mcp).
  */
 export function handleBoardRequest(req: IncomingMessage, res: ServerResponse, boards: BoardAccess | undefined): boolean {
   const url = new URL(req.url ?? "/", "http://localhost");
+  const prop = /^\/board\/proposals(?:\.json|\/([^/]+)\/(answer)|\/([^/]+)\/preview\/([^/]+))$/.exec(url.pathname);
   const pv = /^\/board\/([^/]+)\/preview\/([^/]+)$/.exec(url.pathname);
-  const m = pv ? null : /^\/board(?:\/([^/]+?))?(\.json)?$/.exec(url.pathname);
-  if (!pv && !m) return false;
+  const m = pv || prop ? null : /^\/board(?:\/([^/]+?))?(\.json)?$/.exec(url.pathname);
+  if (!pv && !m && !prop) return false;
 
   // The token is in the URL: never let it leak through Referer, caches or a framing page.
   const common = { "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "x-frame-options": "DENY" };
@@ -26,6 +31,10 @@ export function handleBoardRequest(req: IncomingMessage, res: ServerResponse, bo
     res.writeHead(status, { ...common, "content-type": type, ...extra }).end(req.method === "HEAD" ? undefined : body);
   };
   const error = (status: number, message: string): void => send(status, "application/json", JSON.stringify({ error: message }));
+  if (prop) {
+    serveProposals(req, res, url, prop, boards, send, error);
+    return true;
+  }
   if (pv) {
     const method = req.method;
     if (method !== "GET" && method !== "POST" && method !== "DELETE") error(405, "previews: GET (status), POST (start) or DELETE (release) only");
@@ -62,6 +71,86 @@ function serve(
   const board = boards.get(name);
   if (!board) return error(404, `no board named "${name}"`);
   send(200, "application/json", JSON.stringify(board));
+}
+
+const MAX_ANSWER_BYTES = 64 * 1024;
+
+/** Routes under /board/proposals. Always returns synchronously; the answer finishes asynchronously and never rejects. */
+function serveProposals(
+  req: IncomingMessage, res: ServerResponse, url: URL, prop: RegExpExecArray, boards: BoardAccess | undefined,
+  send: (status: number, type: string, body: string, extra?: Record<string, string>) => void,
+  error: (status: number, message: string) => void,
+): void {
+  if (!boards) return error(404, "boards are not enabled");
+  if (!tokenMatches(url.searchParams.get("t"), boards.viewToken)) {
+    return error(401, "missing or wrong board token — open the board with `crewmux board` or Ctrl-b B");
+  }
+  const proposals = boards.proposals;
+  const noContent = (): void => void res.writeHead(204, { "cache-control": "no-store", "referrer-policy": "no-referrer" }).end();
+
+  if (prop[2] === "answer") {
+    if (req.method !== "POST") return error(405, "answer: POST only");
+    // The only write route: the page must be the board's own origin (a framed preview or another site cannot answer).
+    if (!req.headers.host || req.headers.origin !== `http://${req.headers.host}`) return error(403, "answers must come from the board page itself");
+    if (!/^application\/json\s*(;|$)/i.test(req.headers["content-type"] ?? "")) return error(415, "content-type must be application/json");
+    if (!proposals) return error(404, "proposals are not enabled");
+    const declared = Number(req.headers["content-length"] ?? 0);
+    if (declared > MAX_ANSWER_BYTES) {
+      req.resume();
+      return error(413, "answer too large (64 KiB at most)");
+    }
+    const id = safeDecode(prop[1]!);
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let tooBig = false;
+    req.on("data", (c: Buffer) => {
+      size += c.length;
+      if (size > MAX_ANSWER_BYTES) tooBig = true;
+      else chunks.push(c);
+    });
+    req.on("error", () => {});
+    req.on("end", () => {
+      try {
+        if (tooBig) return error(413, "answer too large (64 KiB at most)");
+        let json: unknown;
+        try {
+          json = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        } catch {
+          return error(400, "body is not valid JSON");
+        }
+        const parsed = ProposalAnswer.safeParse(json);
+        if (!parsed.success) return error(400, parsed.error.issues.map((i) => `${i.path.join(".") || "answer"}: ${i.message}`).join("; "));
+        proposals.answer(id, parsed.data);
+        noContent();
+      } catch (e) {
+        if (e instanceof ProposalError) error(e.status, e.message);
+        else error(500, "could not record the answer");
+      }
+    });
+    return;
+  }
+
+  if (prop[4] !== undefined) {
+    const method = req.method;
+    if (method !== "GET" && method !== "POST" && method !== "DELETE") return error(405, "previews: GET (status), POST (start) or DELETE (release) only");
+    const previews = boards.previews;
+    if (!previews) return error(404, "live preview not configured — add a preview block to .crewmux/config.yaml (docs/usage.md)");
+    const proposal = proposals?.list().find((p) => p.id === safeDecode(prop[3]!));
+    const option = proposal?.options.find((o) => o.id === safeDecode(prop[4]!));
+    if (!proposal || !option) return error(404, "no such proposal option");
+    if (method === "DELETE") {
+      for (const sha of [proposal.base, option.commit]) previews.release(sha);
+      return noContent();
+    }
+    const start = method === "POST";
+    return send(200, "application/json", JSON.stringify({
+      before: side(previews, proposal.base, "localhost", proposal.path, start),
+      after: side(previews, option.commit, "127.0.0.1", proposal.path, start),
+    }));
+  }
+
+  if (req.method !== "GET" && req.method !== "HEAD") return error(405, "proposals.json: GET only");
+  send(200, "application/json", JSON.stringify({ proposals: proposals?.list() ?? [] }));
 }
 
 type SideStatus = { state: "none" | PreviewStatus["state"]; url?: string; log?: string; framable?: boolean };
