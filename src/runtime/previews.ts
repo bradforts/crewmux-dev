@@ -171,8 +171,9 @@ export class PreviewManager implements PreviewAccess {
     if (existsSync(e.worktree)) {
       if (await isWorktreeAt(e.worktree, e.sha)) return;
       rmSync(e.worktree, { recursive: true, force: true });
-      await git(root, "worktree", "prune");
     }
+    // Always prune: a registered worktree whose directory is gone (crash, rm -rf state) blocks `add`.
+    await git(root, "worktree", "prune");
     rmSync(join(this.dir, `${e.sha12}.setup-done`), { force: true }); // a fresh worktree needs setup again
     await git(root, "worktree", "add", "--detach", e.worktree, e.sha);
   }

@@ -1,5 +1,5 @@
 import { type ChildProcess, execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -133,6 +133,18 @@ describe("PreviewManager", () => {
     expect(b.state).toBe("ready");
     expect(a.port).toBe(b.port);
     expect(events.filter((e) => e.type === "preview.started")).toHaveLength(1);
+  }, 30_000);
+
+  it("recovers when a registered worktree's directory was deleted", async () => {
+    const { root, agentDir, one } = makeRepo();
+    const wt = join(agentDir, "state", "previews", one.slice(0, 12));
+    git(root, "worktree", "add", "--quiet", "--detach", wt, one);
+    rmSync(wt, { recursive: true, force: true }); // git still has it registered
+    const m = manager(root, agentDir, { command: `node ${FIXTURE}` });
+    m.start(one);
+    const s = await m.whenSettled(one);
+    expect(s.state, s.log).toBe("ready");
+    expect(await get(s.port!)).toBe("app one");
   }, 30_000);
 
   it("reuses a leftover worktree", async () => {
