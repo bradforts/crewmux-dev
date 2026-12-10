@@ -45,9 +45,11 @@ async function load(html: string, url: string, fetchStub?: (url: string, init?: 
   g.setInterval = (fn: () => void, ms = 0) => { timers.push({ id: ++seq, at: now + ms, fn, every: ms }); return seq; };
   g.clearTimeout = g.clearInterval = (id: number) => { const i = timers.findIndex((t) => t.id === id); if (i >= 0) timers.splice(i, 1); };
   const calls: { method: string; url: string }[] = [];
+  const keepalive: string[] = []; // "METHOD url" of requests sent with keepalive (they survive the page closing)
   if (fetchStub) {
     g.fetch = async (u: string, init?: RequestInit) => {
       calls.push({ method: init?.method ?? "GET", url: String(u) });
+      if (init?.keepalive) keepalive.push(`${init.method ?? "GET"} ${String(u)}`);
       return fetchStub(String(u), init);
     };
   }
@@ -67,7 +69,7 @@ async function load(html: string, url: string, fetchStub?: (url: string, init?: 
     }
     now = end;
   };
-  return { win, doc: win.document, calls, advance };
+  return { win, doc: win.document, calls, keepalive, advance };
 }
 
 async function settle() {
@@ -130,6 +132,21 @@ describe("board page: checklist layout", () => {
     expect(doc.querySelectorAll("img")).toHaveLength(0);
     expect(doc.querySelector("#tree")!.textContent).toContain("<img src=x onerror=alert(2)>");
     expect(doc.querySelector("#panel")!.textContent).toContain("<img src=x onerror=alert(3)>");
+  });
+
+  it("a folded topic with a blocked item shows ✕ in its header (a checklist never hides failure)", async () => {
+    const b = checklist();
+    b.columns[0]!.cards[1]!.status = "blocked";
+    const { doc } = await load(snapshotHtml(template, b, 1), "http://localhost/progress.html");
+    const heads = () => [...doc.querySelectorAll("#tree .topic-head")];
+    expect(doc.querySelectorAll("#tree .topic-head .blocked")).toHaveLength(0); // open: the ✕ item itself shows
+    (heads()[0] as unknown as HTMLElement).click();
+    (heads()[1] as unknown as HTMLElement).click();
+    await settle();
+    const marks = doc.querySelectorAll("#tree .topic-head .blocked");
+    expect(marks).toHaveLength(1); // only the topic with a blocked item
+    expect(heads()[0]!.querySelector(".blocked")!.textContent).toContain("✕");
+    expect(heads()[0]!.getAttribute("aria-label")).toContain("1 blocked");
   });
 
   it("columns layout still renders columns", async () => {
@@ -225,6 +242,50 @@ describe("board page: live previews", () => {
     const n = calls.length;
     await advance(60_000);
     expect(calls.slice(n).filter((c) => c.url.includes("/preview/"))).toHaveLength(0);
+  });
+
+  it("closing or switching a card releases its previews (DELETE, keepalive); so does leaving the page", async () => {
+    const b = checklist();
+    const SHA_C = "c".repeat(40);
+    b.columns[1]!.cards.push({ id: "t2", title: "Board view", status: "done", preview: { changes: [{ kind: "new", text: "Board" }], before: SHA_B, after: SHA_C, path: "/" } });
+    const boardJson = JSON.stringify(b);
+    const { win, doc, calls, keepalive } = await load(template, "http://127.0.0.1:4000/board/progress?t=x", (url, init) => {
+      if (url.startsWith("/board/progress.json")) return new Response(boardJson);
+      if (init?.method === "DELETE") return new Response(null, { status: 204 });
+      return new Response(JSON.stringify(ready));
+    });
+    const preview = () => calls.filter((c) => c.url.includes("/preview/")).map((c) => `${c.method} ${c.url}`);
+    const click = async (id: string) => {
+      (doc.querySelector(`#tree .item[data-id="${id}"]`) as unknown as HTMLElement).click();
+      await settle();
+    };
+    await click("s1");
+    await click("t2"); // another card with previews: release s1 first, then start t2 (they share SHA_B)
+    expect(preview()).toEqual(["POST /board/progress/preview/s1?t=x", "DELETE /board/progress/preview/s1?t=x", "POST /board/progress/preview/t2?t=x"]);
+    await click("t1"); // a card without previews
+    expect(preview().at(-1)).toBe("DELETE /board/progress/preview/t2?t=x");
+    await click("t1"); // nothing open with a preview: nothing to release
+    expect(preview()).toHaveLength(4);
+    await click("s1");
+    win.dispatchEvent(new win.Event("pagehide"));
+    await settle();
+    expect(preview().at(-1)).toBe("DELETE /board/progress/preview/s1?t=x");
+    expect(keepalive.filter((k) => k.startsWith("DELETE"))).toEqual(["DELETE /board/progress/preview/s1?t=x", "DELETE /board/progress/preview/t2?t=x", "DELETE /board/progress/preview/s1?t=x"]);
+  });
+
+  it("a side refused for 'too many previews open' is started again at the next heartbeat", async () => {
+    let status: unknown = { before: { state: "failed", log: "too many previews open — close a tab or raise preview.maxRunning" }, after: ready.after };
+    const { doc, calls, advance } = await load(template, "http://127.0.0.1:4000/board/progress?t=x", (url) => {
+      if (url.startsWith("/board/progress.json")) return new Response(JSON.stringify(checklist()));
+      return new Response(JSON.stringify(status));
+    });
+    (doc.querySelector('#tree .item[data-id="s1"]') as unknown as HTMLElement).click();
+    await settle();
+    await advance(30_000);
+    expect(calls.filter((c) => c.url.includes("/preview/")).map((c) => c.method)).toEqual(["POST", "GET", "POST"]);
+    status = ready;
+    await advance(30_000);
+    expect(calls.filter((c) => c.url.includes("/preview/")).map((c) => c.method)).toEqual(["POST", "GET", "POST", "GET"]);
   });
 
   it("missing versions: no before → did not exist before, no after → not built yet", async () => {

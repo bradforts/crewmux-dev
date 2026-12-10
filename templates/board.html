@@ -100,6 +100,7 @@ svg.edges.labels{z-index:2}
 .topic-head:first-child{margin-top:0}
 .topic-head .tt{overflow-wrap:anywhere}
 .topic-count{color:var(--muted);font-weight:400;white-space:nowrap}
+.topic-count .blocked{color:var(--blocked);font-weight:700;margin-right:6px}
 .g{display:inline-block;width:1.25em;flex:none}
 .bar{height:4px;background:var(--line);border-radius:2px;margin:3px 0 4px}
 .bar i{display:block;height:4px;background:var(--done);border-radius:2px}
@@ -327,10 +328,13 @@ function showDetails() {
 function renderTree() {
   const topics = board.columns.map((col) => {
     const done = col.cards.filter((c) => c.status === "done").length, total = col.cards.length;
+    const blocked = col.cards.filter((c) => c.status === "blocked").length;
     const open = !folded.has(col.id);
-    const head = h("button", { class: "topic-head", type: "button", "aria-expanded": String(open) },
+    // Folded, the ✕ items are out of sight: the header says so (a checklist must never hide failure).
+    const head = h("button", { class: "topic-head", type: "button", "aria-expanded": String(open),
+      "aria-label": `${col.title} — ${done}/${total} done${blocked ? `, ${blocked} blocked` : ""}` },
       h("span", { class: "tt" }, h("span", { class: "g", text: total && done === total ? "☑" : "☐" }), col.title),
-      h("span", { class: "topic-count", text: `${done}/${total}` }));
+      h("span", { class: "topic-count" }, !open && blocked ? h("span", { class: "blocked", text: `✕ ${blocked}` }) : null, `${done}/${total}`));
     head.addEventListener("click", () => { folded.has(col.id) ? folded.delete(col.id) : folded.add(col.id); render(); });
     const bar = h("div", { class: "bar" }, h("i", { style: { width: `${total ? (done / total) * 100 : 0}%` } }));
     const subs = h("div", { class: "subs" }, ...col.cards.map((c) => {
@@ -349,8 +353,22 @@ function selectedCard() {
   return selected ? board.columns.flatMap((col) => col.cards).find((c) => c.id === selected) : undefined;
 }
 
+/** The last DELETE sent; a POST waits for it, so a sha the next card shares ends up in use again. */
+let releasing = Promise.resolve();
+
+/**
+ * Tell the harness this page no longer shows the open card's previews (they may then make room for
+ * another card; they keep running until idle). keepalive: it must get out while the page unloads.
+ */
+function releasePreviews() {
+  if (snapshot || !detail.id || !detail.key) return; // key "" = the card has no preview
+  const url = withToken(`${boardPath}/preview/${encodeURIComponent(detail.id)}`);
+  releasing = fetch(url, { method: "DELETE", keepalive: true, cache: "no-store" }).then(() => undefined, () => undefined);
+}
+
 /** Stop polling the open card's previews; answers still in flight are dropped (gen changes). */
 function closeDetail() {
+  releasePreviews();
   clearTimeout(detail.timer);
   detail.gen++;
   detail.id = null;
@@ -463,6 +481,10 @@ async function previewTick(method) {
   const gen = detail.gen;
   const id = detail.id;
   let next = PREVIEW_HEARTBEAT_MS;
+  if (method === "POST") {
+    await releasing;
+    if (gen !== detail.gen) return;
+  }
   try {
     const res = await fetch(withToken(`${boardPath}/preview/${encodeURIComponent(id)}`), { method, cache: "no-store" });
     const data = await res.json().catch(() => ({}));
@@ -478,7 +500,9 @@ async function previewTick(method) {
       paintDetail();
       const p = (selectedCard() || {}).preview;
       const stopped = p && ["before", "after"].some((s) => p[s] && data[s] && data[s].state === "none");
-      if (method === "GET" && stopped) return previewTick("POST");
+      // refused only because other previews were in use at the time: try again
+      const full = p && ["before", "after"].some((s) => p[s] && data[s] && data[s].state === "failed" && /too many previews open/.test(data[s].log || ""));
+      if (method === "GET" && (stopped || full)) return previewTick("POST");
       if (["before", "after"].some((s) => data[s] && data[s].state === "starting")) next = PREVIEW_STARTING_MS;
     }
   } catch {
@@ -588,6 +612,7 @@ async function poll() {
   }
 }
 
+addEventListener("pagehide", releasePreviews);
 if (typeof ResizeObserver === "function") new ResizeObserver(() => drawEdges()).observe($("stage"));
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawEdges);
 if (snapshot) {
