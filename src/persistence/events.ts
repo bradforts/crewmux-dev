@@ -37,6 +37,11 @@ export class EventStore {
     this.insert.run(e.id, e.ts, e.runId, e.type, JSON.stringify(e));
   }
 
+  /** Every `message` event of every run, oldest first (parses only those rows). */
+  messages(): HarnessEvent[] {
+    return (this.db.prepare("SELECT body FROM events WHERE type = 'message' ORDER BY seq").all() as { body: string }[]).map((r) => HarnessEvent.parse(JSON.parse(r.body)));
+  }
+
   replay(runId: string): HarnessEvent[] {
     return (this.byRun.all(runId) as { body: string }[]).map((r) => HarnessEvent.parse(JSON.parse(r.body)));
   }

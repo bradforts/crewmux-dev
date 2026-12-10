@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { AgentEnvelope, Proposal, ProposalAnswer, normalizeItem, planMark, type HarnessEvent } from "../src/protocol/index.js";
 import { ProposalError, type ProposalView } from "../src/bridge/tools.js";
 import { ProposalBook, formatAnswer, openProposals } from "../src/runtime/proposals.js";
+import { EventStore } from "../src/persistence/events.js";
+import { openDb } from "../src/persistence/sqlite.js";
 
 describe("proposals protocol", () => {
   it("Proposal: 1..3 options with unique ids; options need a base", () => {
@@ -165,5 +167,28 @@ describe("ProposalBook", () => {
     expect(ids(b.list())).toEqual(["p1"]);
     const down = book([proposal("r1", "p1", "coder")], () => false);
     expect(down.b.list()).toEqual([]);
+  });
+});
+
+describe("proposals across many runs", () => {
+  it("an item-less proposal replaces an earlier item-less one from the same role", () => {
+    expect(ids(openProposals([proposal("r", "p1", "coder"), proposal("r", "p2", "coder")], all))).toEqual(["p2"]);
+  });
+
+  it("a proposal from two runs back is still listed (EventStore.messages across runs)", () => {
+    const store = new EventStore(openDb(":memory:"));
+    const events = [
+      proposal("r1", "p1", "coder"),
+      ev("r1", { id: "m1", from: "coder", to: "planner", type: "request", content: "x" }),
+      ev("r2", { id: "m2", from: "coder", to: "planner", type: "request", content: "y" }),
+      ev("r3", { id: "m3", from: "coder", to: "planner", type: "request", content: "z" }),
+    ];
+    store.append({ type: "run.status", id: "s1", ts: 1, runId: "r1", status: "started", project: "p" });
+    for (const e of events) store.append(e);
+    const loaded = store.messages();
+    expect(loaded).toHaveLength(4);
+    expect(loaded.every((e) => e.type === "message")).toBe(true);
+    const book = new ProposalBook({ events: () => loaded, running: all, publish: () => undefined });
+    expect(ids(book.list())).toEqual(["p1"]);
   });
 });

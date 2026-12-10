@@ -76,13 +76,10 @@ export class Harness {
   /** Browser credential for the board pages; one per run, never logged (written 0600 to state/board-view.json). */
   private readonly boardToken = randomBytes(32).toString("base64url");
   private readonly boards: ProjectBoards;
-  /** The run that was latest before this one started: its open proposals survive a restart. */
-  private previousRunId?: string;
+  /** Every message of every run, then each new one: open proposals outlive restarts, and polling never re-reads the store. */
+  private readonly messageLog: HarnessEvent[] = [];
   private readonly proposalBook = new ProposalBook({
-    events: () => [
-      ...(this.store && this.previousRunId ? this.store.replay(this.previousRunId) : []),
-      ...(this.store?.replay(this.runId) ?? []),
-    ],
+    events: () => this.messageLog,
     running: (role) => this.sessions.byRole(role) !== undefined,
     publish: (e) => void this.bus.publish({ ...e, runId: this.runId }),
   });
@@ -132,7 +129,7 @@ export class Harness {
   async start(): Promise<void> {
     this.db = openDb(this.opts.dbFile ?? join(this.config.dir, "state", "harness.db"));
     const store = (this.store = new EventStore(this.db));
-    this.previousRunId = store.latestRunId(); // before this run's own "started" below
+    this.messageLog.push(...store.messages()); // before subscribing, so nothing is counted twice
     this.bus.addSink((e) => store.append(e));
     this.bus.subscribe((e) => this.onEvent(e));
     await this.mcp.start();
@@ -329,6 +326,7 @@ export class Harness {
   private onEvent(e: HarnessEvent): void {
     if (e.type === "artifact.created") this.artifacts.set(e.artifact.id, e.artifact);
     if (e.type === "message") {
+      this.messageLog.push(e);
       this.feed.add(e);
       this.scheduler.onMessage(e.envelope.from, e.ts);
       this.deliver(e.envelope); // queued before any wake below, so a watcher gets the message first
