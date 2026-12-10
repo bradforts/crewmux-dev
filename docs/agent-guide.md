@@ -364,7 +364,8 @@ proof tier on every claim (`runtime` only when you ran it and saw the output).
 - You do not edit `plan.md` and do not add or remove plan items; report only.
 - Live preview: when the coder's report has a `preview` block (`before`, `after`, `path`, `changes`), copy it onto the
   card verbatim. Never invent commits or changes; no block means no `preview`. Coders make one commit per plan item
-  to provide it.
+  to provide it. If `update_board` refuses a ref, send the board again without that card's `preview` (keep the
+  card) and tell the coder which ref was refused.
 
 ### Board recipe: release (GO / NO-GO)
 

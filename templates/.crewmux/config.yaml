@@ -5,7 +5,7 @@ isolation: shared          # shared: all agents in the repo root · worktree: on
 delivery:
   pasteDelayMs: 300        # pause between pasting a message and pressing Enter
 
-# Live before/after previews on boards. Uncomment and adapt to enable.
+# Live before/after previews on boards. Uncomment and adapt to enable (docs/usage.md, "Live before/after previews").
 # preview:
 #   command: "node_modules/.bin/tsx server/index.ts"   # run in each version's worktree; placeholders {port} {sha} {servicePort}
 #   ready: "/"               # path polled until HTTP < 500 (timeout 90 s)
@@ -14,7 +14,9 @@ delivery:
 #     MONGODB_DB: "preview_{sha}"
 #   share: [node_modules]    # symlinked from the project root into each worktree
 #   setup: "npm ci"          # optional: run once per worktree INSTEAD of share
-#   service:                 # optional throwaway backing service, started once per harness run
+#   service:                 # optional throwaway backing service, started once per harness run (90 s to accept)
+#     # .crewmux/preview-mongo.mjs is NOT shipped: create it (2 lines, see docs/usage.md) after
+#     # `npm i -D mongodb-memory-server`, and run it once by hand first (it downloads mongod)
 #     command: "node .crewmux/preview-mongo.mjs {servicePort}"
 #     ready: "tcp"
 #   idleMinutes: 10          # stop a preview nobody looked at for this long

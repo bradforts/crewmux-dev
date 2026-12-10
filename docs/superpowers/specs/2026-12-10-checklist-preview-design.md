@@ -106,12 +106,16 @@ preview:
 - **Isolation by construction.**
   - The child process gets a clean environment: `PATH`, `HOME`, `PORT={port}`, `NODE_ENV=development`
     and `preview.env`.
-  - Nothing is inherited from the harness environment. No `.env*` file is read, and worktrees
-    don't contain untracked files.
+  - Nothing is inherited from the harness environment. Worktrees don't contain untracked files,
+    and tracked `.env` / `.env.*` files at any depth (except names ending in `.example` or
+    `.sample`) are deleted from each preview worktree right after `git worktree add`.
+  - Not isolated: `HOME` is passed, so credentials found through it (`~/.aws`, gcloud, …) and
+    endpoints hardcoded in the code still work. Override `HOME` in `preview.env` if needed. The
+    program also binds where it chooses (`app.listen(PORT)` listens on every interface).
   - A project that needs a test database must provide it via `service` or `env`.
   - `crewmux doctor` warns when `preview.env` contains values that look like real hosts or
-    credentials (a non-loopback URI, `KEY`/`TOKEN`/`SECRET` names). It warns only; the human
-    decides.
+    credentials (a non-loopback URI, `KEY`/`TOKEN`/`SECRET` names), and when git tracks
+    `.env*` files. It warns only; the human decides.
 - A template `preview-mongo.mjs` (in-memory MongoDB, as spiked) is **not** shipped. The docs show
   it as an example. *(Claude's call: crewmux stays stack-neutral.)*
 
@@ -138,22 +142,34 @@ preview:
 
 - Key = full sha. One running program per sha, shared by every card that references it.
 - **Start (on request):**
-  1. `git worktree add --detach .crewmux/state/previews/<sha12> <sha>` (reused if present).
+  1. `git -c core.hooksPath=/dev/null worktree add --detach <previews>/<sha12> <sha>` (reused if
+     present; no repo hook runs with the harness environment), then delete its tracked `.env*`
+     files. `<previews>` is `${XDG_CACHE_HOME:-~/.cache}/crewmux/previews/<project>-<first 12 hex of
+     sha256(realpath root)>/`: outside the project, so test runners, tsc, watchers and the IDE
+     never pick the worktrees up. Logs, pid files and setup markers live there too.
   2. Symlink the `share` paths from the root.
   3. Start `service` once if configured.
   4. Spawn `command` with the clean env on a free port from `127.0.0.1`.
   5. Poll `ready` until it answers.
   6. Status goes `starting` → `ready` (url) or `failed` (last 40 log lines, kept in
-     `.crewmux/state/previews/<sha12>.log`).
+     `<previews>/<sha12>.log`).
 - **Stop (Claude's call):**
   - **Idle.** While a card's detail is open in a board tab, the page sends a heartbeat every
     30 s, so a preview is "in use". A preview with no heartbeat for `idleMinutes` is stopped.
+    When the page closes a card's detail (another card, or the tab goes away: `pagehide`), it
+    sends `DELETE` and the card's previews stop counting as in use. They keep running until idle.
   - **Full.** When starting a preview would exceed `maxRunning`, the least recently viewed
     programs that are not in use are stopped first. If all are in use, the start fails with
-    "too many previews open — close a tab or raise preview.maxRunning".
-  - **On `crewmux down`.** A child is killed by
-  process group. Worktrees are removed on `crewmux down` and when their sha is no longer
-  referenced by any board.
+    "too many previews open — close a tab or raise preview.maxRunning"; the page tries again at
+    its next heartbeat.
+  - **On `crewmux down`.** A child is killed by process group: SIGTERM, then SIGKILL after 1 s,
+    programs first, then the service. From then on a start fails with "crewmux is stopping".
+    Worktrees are removed on `crewmux down` and when their sha is no longer referenced by any
+    board.
+  - **After a crash.** Each program, setup and service writes `<sha12>.pid` / `service.pid`
+    (pid and cwd). At harness start, and on `crewmux down` when no harness answers, the recorded
+    groups are killed if `/proc/<pid>/cwd` is still the recorded directory (guards pid reuse);
+    the harness then prunes worktrees no board references.
 - Events `preview.started`, `preview.stopped` and `preview.failed` (sha, side-agnostic) appear in
   the harness log.
 
@@ -166,6 +182,8 @@ preview:
     run an arbitrary sha.
 - `GET` on the same path returns the status (polled every 1 s while starting) and counts as
   "being looked at" for idle tracking.
+- `DELETE` on the same path (204) releases both commits: no longer in use, so they may make room
+  for another card. Same token and card checks.
 - The program is framed by its own URL. This is a different origin from the board, and the URL
   carries no token, so the program cannot read the board's token or storage.
   - **Separate logins (Claude's call).** Cookies are per host, not per port. So *before* is framed
@@ -186,6 +204,8 @@ When `layout === "checklist"`:
   - Each main topic shows ☑ when all its cards are `done`, else ☐, then `done/total` and a bar.
     It folds and unfolds on click.
   - Each subtopic shows ☑ (`done`), ◐ (`active`), ✕ (`blocked`) or ☐ (`todo`/`info`), then its title.
+  - A folded topic with blocked subtopics shows ✕ and their count in its header: folding must not
+    hide a failure.
   - Folded state survives the 2.5 s refresh.
 - **Right, on click: the detail.**
   - The title and status.
@@ -207,8 +227,9 @@ When `layout === "checklist"`:
 
 - **One commit per finished plan item (decided by the human, option 1).** `prompts/coder.md`
   adds the rule. Before starting an item, note `HEAD` as `before`. When the item is done and its
-  tests pass, commit **only the files of that item** (`git add <those paths>`, never `git add -A`
-  in shared mode). That commit is `after`. This works in the default `isolation: shared` and in
+  tests pass, commit **only the files of that item** (`git commit -m "…" -- <those paths>`, never
+  `git add -A` in shared mode, and not a plain `git commit`, which would also take what other
+  agents staged). That commit is `after`. This works in the default `isolation: shared` and in
   worktree mode alike.
   - If another agent committed in between, `before` stays the noted commit. The "before" view
     then also lacks the other agent's work. This is accepted and documented.

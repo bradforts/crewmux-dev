@@ -297,7 +297,8 @@ delivery:
 
 Click a subtopic on the `progress` board: you see "What changed" as chips, and tabs Before | After | Side by side.
 Both versions run live: crewmux checks each commit out into a detached worktree under
-`.crewmux/state/previews/`, starts your app there and shows it in the page (before on `http://localhost:<port>`,
+`~/.cache/crewmux/previews/<project>-<hash>/` (`$XDG_CACHE_HOME` if set; outside the project, so your test runner,
+tsc, file watchers and IDE never see it), starts your app there and shows it in the page (before on `http://localhost:<port>`,
 after on `http://127.0.0.1:<port>`, so each keeps its own login). Coders make one commit per plan item to provide the two commits.
 Off by default; add a `preview` block to `config.yaml`:
 
@@ -320,18 +321,30 @@ preview:
 Placeholders in `command`, `env` and `service.command`: `{port}` (the preview's own port), `{sha}` (12 characters of
 the commit) and `{servicePort}`.
 
-**Isolation.** The program runs in a clean environment: only `PATH`, `HOME`, `PORT`, `NODE_ENV=development` and what
-you list under `env`. No `.env*` file is copied into the worktree, so it cannot reach your real database or keys.
-`crewmux doctor` warns when `env` points at a non-loopback host, or a name looks like a KEY, TOKEN, SECRET or PASSWORD.
+**Isolation: what it covers and what it does not.**
+- The program runs in a clean environment: only `PATH`, `HOME`, `PORT`, `NODE_ENV=development` and what you list under
+  `env`. Nothing else from your shell or the harness is passed on.
+- The worktree has no untracked files, and crewmux deletes tracked `.env` / `.env.*` files from it (at any depth; names
+  ending in `.example` or `.sample` stay). `crewmux doctor` warns when git tracks such files.
+- Not covered: `HOME` is your real home, so credentials the app finds through it (`~/.aws`, gcloud, `~/.npmrc`, …) still
+  work, and so do endpoints or keys hardcoded in the code. If that matters, set `HOME` under `env` to a throwaway
+  directory (`HOME: "/tmp/preview-home"`).
+- The repo's git hooks do not run when crewmux creates a preview worktree.
+- `crewmux doctor` warns when `env` points at a non-loopback host, or a name looks like a KEY, TOKEN, SECRET or PASSWORD.
 
-**Example: an app that needs MongoDB.** The `service` is a throwaway in-memory database, started once per run
-(`npm i -D mongodb-memory-server`). Each version uses its own database name, `preview_{sha}`:
+**Example: an app that needs MongoDB.** The `service` is a throwaway in-memory database, started once per run.
+crewmux does not ship the script: install `mongodb-memory-server` (`npm i -D mongodb-memory-server`) and create
+`.crewmux/preview-mongo.mjs` yourself with these two lines. Each version uses its own database name, `preview_{sha}`:
 
 ```js
 // .crewmux/preview-mongo.mjs
 import { MongoMemoryServer } from "mongodb-memory-server";
 await MongoMemoryServer.create({ instance: { port: Number(process.argv[2]), ip: "127.0.0.1" } });
 ```
+
+`mongodb-memory-server` downloads a `mongod` binary the first time it runs, which can take longer than the
+service's 90 s start timeout. Run it once beforehand: `node .crewmux/preview-mongo.mjs 27099`, wait until it stays
+up, then stop it with Ctrl-C.
 
 Everything stops after `idleMinutes` unseen, at most `maxRunning` run at once (the oldest idle one is stopped to make
 room), and all stop on `crewmux down`. `crewmux board export` shows the chips and short shas with "live preview needs
@@ -342,6 +355,14 @@ crewmux running".
 - An old commit may need other dependencies than the project root: with `share` it uses the root's `node_modules`.
   If they differ, use `setup` (slower, once per worktree).
 - An app that refuses framing (`X-Frame-Options`, CSP `frame-ancestors`) shows an "open in new tab" link instead.
+- crewmux opens the program through `127.0.0.1` / `localhost`, but the program binds where it chooses:
+  `app.listen(PORT)` listens on every interface, so other machines on your network can reach the preview. To keep it
+  on this machine the app itself must bind to loopback, e.g. `app.listen(process.env.PORT, process.env.HOST)` with
+  `HOST: "127.0.0.1"` under `env`; setting `HOST` does nothing for an app that does not read it.
+- Opening a card's detail marks its two programs "in use"; closing it (another card, or closing the tab) releases
+  them. They keep running until idle, but once `maxRunning` is reached they make room for the next card.
+- `crewmux down` stops every preview (SIGKILL after 1 s). If the harness crashed, `crewmux down` or the next start
+  stops the programs it left running, and the next start removes the worktrees no board needs.
 - With `isolation: shared`, another agent's commit may land between `before` and `after`; the comparison then
   includes that change.
 
