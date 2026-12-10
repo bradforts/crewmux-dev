@@ -175,10 +175,10 @@ svg.edges.labels{z-index:2}
 .redo{margin-top:10px;align-items:flex-start}
 .redo textarea{flex:1 1 260px;min-height:2.4em;font:inherit;font-size:.88rem;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit}
 .prop .round{margin:0 0 6px;font-weight:600;color:var(--active);font-size:.9rem}
-.prop .prev,.prop .chg{margin:0 0 10px;font-size:.85rem;overflow-wrap:anywhere}
-.prop .prev b,.prop .chg b{display:block;color:var(--muted);font-size:.78rem}
-.prop .prev p,.prop .prev ol,.prop .chg ul{margin:2px 0 0}
-.prop .prev ol,.prop .chg ul{padding-left:1.3em}
+.prop .prev,.prop .chgs{margin:0 0 10px;font-size:.85rem;overflow-wrap:anywhere}
+.prop .prev b,.prop .chgs b{display:block;color:var(--muted);font-size:.78rem}
+.prop .prev p,.prop .prev ol,.prop .chgs ul{margin:2px 0 0}
+.prop .prev ol,.prop .chgs ul{padding-left:1.3em}
 .prop button.small{font-size:.78rem;padding:3px 8px;color:var(--muted)}
 .prop .showhidden{margin-top:8px}
 .redowarn{margin:6px 0 0;font-size:.85rem;color:var(--blocked)}
@@ -941,7 +941,7 @@ function proposalEl(p) {
   const stored = readHidden(p.id).filter((id) => p.options.some((o) => o.id === id));
   const hiddenIds = !single && stored.length < p.options.length ? stored : [];
   const shown = p.options.filter((o) => !hiddenIds.includes(o.id));
-  const hideBtn = (o) => btn("ไม่เอาแบบนี้", () => { writeHidden(p.id, [...readHidden(p.id), o.id]); renderProposals(); }, "small");
+  const hideBtn = (o) => btn("ไม่เอาแบบนี้", () => { if (pv && pv.pid === p.id && pv.opt === o.id) closePv(); writeHidden(p.id, [...readHidden(p.id), o.id]); renderProposals(); }, "small");
   const boxes = shown.map((o) => h("div", { class: "opt", "data-opt": o.id },
     h("h3", { class: "ot", text: o.title }),
     h("ul", {}, ...(o.pros || []).map((t) => h("li", { class: "pro", text: "✓ " + t })), ...(o.cons || []).map((t) => h("li", { class: "con", text: "✗ " + t }))),
@@ -975,7 +975,7 @@ function proposalEl(p) {
   const prevEl = prev && (prev.note || prevPins.length) ? h("div", { class: "prev" }, h("b", { text: "คุณขอไว้รอบก่อน" }),
     prev.note ? h("p", { text: prev.note }) : null,
     prevPins.length ? h("ol", {}, ...prevPins.map((x) => h("li", { text: `"${x.text}"` + (x.note ? ` — ${x.note}` : "") }))) : null) : null;
-  const chg = Array.isArray(p.changes) && p.changes.length ? h("div", { class: "chg" }, h("b", { text: "ที่แก้ไป" }), h("ul", {}, ...p.changes.map((t) => h("li", { text: t })))) : null;
+  const chg = Array.isArray(p.changes) && p.changes.length ? h("div", { class: "chgs" }, h("b", { text: "ที่แก้ไป" }), h("ul", {}, ...p.changes.map((t) => h("li", { text: t })))) : null;
   return h("section", { class: "prop", "data-proposal": p.id },
     h("h2", { text: p.question }), h("p", { class: "from", text: `จาก ${p.from}` + (p.item ? ` · ${p.item}` : "") }),
     p.round > 1 ? h("p", { class: "round", text: `รอบที่ ${p.round}` }) : null, prevEl, chg,
@@ -991,7 +991,7 @@ function answeredEl(a) {
     : kind === "pick" ? `✓ เลือก ${title}`
     : kind === "redo" ? "↻ ขอแบบใหม่"
     : `✎ ขอแก้ — ${title}`;
-  if (!c) return h("div", { class: "ans", "data-answered": a.id, text });
+  if (!c || previewsOn === false) return h("div", { class: "ans", "data-answered": a.id, text });
   const b = h("button", { type: "button", class: "ans", "data-answered": a.id, text, title: "ดูอีกครั้ง" });
   b.addEventListener("click", () => {
     openOption({ id: a.id, item: a.item, question: a.question, base: a.base, path: a.path, options: [c], answered: true }, { id: c.id, title: c.title, commit: c.commit }, false);

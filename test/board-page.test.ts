@@ -523,8 +523,8 @@ describe("board page: proposals", () => {
     expect(prev).toContain("calmer please");
     expect(prev).toContain("Sign up");
     expect(prev).toContain("bigger");
-    expect(doc.querySelector('[data-proposal="r2"] .chg')!.textContent).toContain("ที่แก้ไป");
-    expect(texts(doc, '[data-proposal="r2"] .chg li')).toEqual(["bigger button", "blue header"]);
+    expect(doc.querySelector('[data-proposal="r2"] .chgs')!.textContent).toContain("ที่แก้ไป");
+    expect(texts(doc, '[data-proposal="r2"] .chgs li')).toEqual(["bigger button", "blue header"]);
   });
 
   it("ไม่เอาแบบนี้ hides a box (persisted per proposal), shows a restore button, sends nothing, keeps the last box", async () => {
@@ -540,6 +540,40 @@ describe("board page: proposals", () => {
     await settle();
     expect(texts(t.doc, '[data-proposal="q1"] .opt .ot')).toEqual(["Single column", "Two columns"]);
     expect(button(t.doc, '[data-proposal="q1"]', "แสดงแบบที่ซ่อน (1)")).toBeUndefined();
+  });
+
+  it("hiding the option open in the preview closes the preview", async () => {
+    const t = await open([proposal()]);
+    button(t.doc, '[data-proposal="q1"] .opt[data-opt="a"]', "ดูตัวอย่าง").click();
+    await settle();
+    expect(t.doc.querySelector("#pvPanel")!.hasAttribute("hidden")).toBe(false);
+    button(t.doc, '[data-proposal="q1"] .opt[data-opt="b"]', "ดูตัวอย่าง").click();
+    await settle();
+    button(t.doc, '[data-proposal="q1"] .opt[data-opt="a"]', "ไม่เอาแบบนี้").click(); // not the open one: panel stays
+    await settle();
+    expect(t.doc.querySelector("#pvPanel")!.hasAttribute("hidden")).toBe(false);
+    t.win.localStorage.clear();
+    t.doc.querySelector('[data-proposal="q1"] .showhidden') && (t.doc.querySelector('[data-proposal="q1"] .showhidden') as unknown as HTMLElement).click();
+    await settle();
+    button(t.doc, '[data-proposal="q1"] .opt[data-opt="b"]', "ไม่เอาแบบนี้").click(); // the open one
+    await settle();
+    expect(t.doc.querySelector("#pvPanel")!.hasAttribute("hidden")).toBe(true);
+    expect(t.doc.querySelector("#pvPanel")!.children).toHaveLength(0);
+  });
+
+  it("a new proposal id (next round) shows all boxes again", async () => {
+    let list = [proposal()];
+    const page = await load(template, "http://127.0.0.1:4000/board/progress?t=x", (url) => {
+      if (url.startsWith("/board/progress.json")) return new Response(JSON.stringify(checklist()));
+      if (url.startsWith("/board/proposals.json")) return new Response(JSON.stringify({ proposals: list }));
+      return new Response("{}", { status: 404 });
+    });
+    page.win.localStorage.setItem("crewmux.hidden.q1", '["b"]');
+    list = [proposal()];
+    await page.advance(2500);
+    list = [proposal({ id: "q9", round: 2 })];
+    await page.advance(2500);
+    expect(texts(page.doc, '[data-proposal="q9"] .opt .ot')).toEqual(["Single column", "Two columns"]);
   });
 
   it("a hidden option stays hidden after a reload (localStorage)", async () => {
@@ -584,6 +618,31 @@ describe("board page: proposals", () => {
     expect(t.doc.querySelectorAll("#pvPanel .go")).toHaveLength(0);
     await t.advance(2500); // the next poll must not close it
     expect(t.doc.querySelector("#pvPanel")!.hasAttribute("hidden")).toBe(false);
+  });
+
+  it("answered lines are plain text when previews are not configured", async () => {
+    const chosen = { id: "b", title: "Two columns", commit: SHA_B };
+    const t = await open([], undefined, [{ id: "a1", from: "coder", question: "Q?", path: "/", base: SHA_A, answeredTs: Date.now() - 1000, answer: { kind: "pick" }, chosen }]);
+    expect(t.doc.querySelector('[data-answered="a1"]')!.tagName).toBe("BUTTON");
+    const page = await load(template, "http://127.0.0.1:4000/board/progress?t=x", (url) => {
+      if (url.startsWith("/board/progress.json")) return new Response(JSON.stringify(checklist()));
+      if (url.startsWith("/board/proposals.json")) return new Response(JSON.stringify({ proposals: [proposal()], answered: [{ id: "a1", from: "coder", question: "Q?", path: "/", base: SHA_A, answeredTs: Date.now() - 1000, answer: { kind: "pick" }, chosen }] }));
+      if (url.includes("/preview/")) return new Response("{}", { status: 404 });
+      return new Response("{}", { status: 404 });
+    });
+    button(page.doc, '[data-proposal="q1"] .opt[data-opt="a"]', "ดูตัวอย่าง").click(); // learns: previews are off
+    await settle();
+    expect(page.doc.querySelector('[data-answered="a1"]')!.tagName).toBe("DIV");
+  });
+
+  it("closing an answered preview releases it (DELETE)", async () => {
+    const chosen = { id: "b", title: "Two columns", commit: SHA_B };
+    const t = await open([], undefined, [{ id: "a2", from: "coder", question: "Q?", path: "/", base: SHA_A, answeredTs: Date.now() - 1000, answer: { kind: "pick" }, chosen }]);
+    (t.doc.querySelector('[data-answered="a2"]') as unknown as HTMLElement).click();
+    await settle();
+    (t.doc.querySelector("#pvPanel .pvclose") as unknown as HTMLElement).click();
+    await settle();
+    expect(t.keepalive.filter((k) => k.startsWith("DELETE"))).toEqual(["DELETE /board/proposals/a2/preview/b?t=x"]);
   });
 
   it("server error text is shown", async () => {
