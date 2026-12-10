@@ -762,6 +762,7 @@ function waitMark(key) {
 
 function closePv() {
   if (!pv) return;
+  if (pv.ui) { pv.pins = []; postPins(); } // the page behind the frame must not keep the numbers
   pv = null;
   closeDetail();
   $("pvPanel").hidden = true;

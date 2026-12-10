@@ -765,6 +765,26 @@ describe("board page: pointing and pins", () => {
     expect(t.frame("before").stub?.posts ?? []).toEqual([]);
   });
 
+  it("closing the panel tells the After frame to drop its pins", async () => {
+    const t = await openChanges();
+    const after = t.frame("after");
+    message(t.win, { data: picked(1), origin: AFTER, source: after.stub!.win });
+    await settle();
+    (t.doc.querySelector("#pvPanel .pvclose") as unknown as HTMLElement).click();
+    await settle();
+    expect(after.stub!.posts.at(-1)).toEqual({ msg: { crewmux: "pins", pins: [] }, origin: AFTER });
+  });
+
+  it("removing the last pin posts an empty list", async () => {
+    const t = await openChanges();
+    const after = t.frame("after");
+    message(t.win, { data: picked(1), origin: AFTER, source: after.stub!.win });
+    await settle();
+    (pins(t.doc)[0]!.querySelector("button") as unknown as HTMLElement).click();
+    await settle();
+    expect(after.stub!.posts.at(-1)).toEqual({ msg: { crewmux: "pins", pins: [] }, origin: AFTER });
+  });
+
   it("at most 8 pins", async () => {
     const t = await openChanges();
     const source = t.frame("after").stub!.win;

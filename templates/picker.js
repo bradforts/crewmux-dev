@@ -76,14 +76,12 @@
     document.removeEventListener("click", onClick, true);
     document.removeEventListener("keydown", onKey, true);
   }
-  // Numbered pins drawn over the page: one badge per listed selector that still matches an element.
+  // Numbered pins drawn over the page: one badge per listed selector that still matches a visible element.
   var pins = [];
-  var badges = [];
+  var badges = {}; // n -> badge node, reused between redraws
   var timer = 0;
-  function clearBadges() {
-    for (var i = 0; i < badges.length; i++) if (badges[i].parentNode) badges[i].parentNode.removeChild(badges[i]);
-    badges = [];
-  }
+  var listening = false;
+  var flashing = new WeakMap(); // element -> { outline, offset, t }: the true original style, restored once
   function elFor(selector) {
     try {
       return typeof selector === "string" ? document.querySelector(selector) : null;
@@ -91,23 +89,44 @@
       return null; // a selector the page no longer accepts
     }
   }
+  function dropBadge(n) {
+    var b = badges[n];
+    if (b && b.parentNode) b.parentNode.removeChild(b);
+    delete badges[n];
+  }
   function drawPins() {
-    clearBadges();
     var root = document.body || document.documentElement;
+    var live = {};
     for (var i = 0; i < pins.length; i++) {
+      var n = pins[i].n;
       var el = elFor(pins[i].selector);
-      if (!el) continue;
-      var r = el.getBoundingClientRect();
-      var b = document.createElement("div");
-      b.setAttribute("data-crewmux-pin", String(pins[i].n));
-      b.textContent = String(pins[i].n);
-      b.style.cssText =
-        "position:absolute;z-index:2147483647;pointer-events:none;min-width:20px;height:20px;line-height:20px;padding:0 4px;box-sizing:border-box;" +
-        "border-radius:10px;background:#e5484d;color:#fff;font:700 12px/20px sans-serif;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.4);" +
-        "left:" + Math.max(0, r.left + window.scrollX - 8) + "px;top:" + Math.max(0, r.top + window.scrollY - 8) + "px";
-      root.appendChild(b);
-      badges.push(b);
+      var r = el ? el.getBoundingClientRect() : null;
+      if (!r || (r.width === 0 && r.height === 0)) continue; // not rendered (display:none): no stray badge
+      live[n] = true;
+      var b = badges[n];
+      if (!b) {
+        b = document.createElement("div");
+        b.setAttribute("data-crewmux-pin", String(n));
+        b.textContent = String(n);
+        b.style.cssText =
+          "position:absolute;z-index:2147483647;pointer-events:none;min-width:20px;height:20px;line-height:20px;padding:0 4px;box-sizing:border-box;" +
+          "border-radius:10px;background:#e5484d;color:#fff;font:700 12px/20px sans-serif;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.4)";
+        badges[n] = b;
+      }
+      if (b.parentNode !== root) root.appendChild(b);
+      b.style.left = Math.max(0, r.left + window.scrollX - 8) + "px";
+      b.style.top = Math.max(0, r.top + window.scrollY - 8) + "px";
     }
+    for (var k in badges) if (!live[k]) dropBadge(k);
+  }
+  function listen(yes) {
+    if (yes === listening) return;
+    listening = yes;
+    var f = yes ? "addEventListener" : "removeEventListener";
+    window[f]("scroll", drawPins, true); // capture: scrolling containers count too
+    window[f]("resize", drawPins);
+    if (yes) timer = setInterval(drawPins, 1000); // slow fallback for layout changes
+    else { clearInterval(timer); timer = 0; }
   }
   function setPins(list) {
     pins = [];
@@ -118,23 +137,25 @@
       }
     }
     drawPins();
-    if (pins.length && !timer) timer = setInterval(drawPins, 600); // the page moves under the badges: follow it
-    else if (!pins.length && timer) { clearInterval(timer); timer = 0; }
+    listen(pins.length > 0);
   }
   function flash(n) {
     for (var i = 0; i < pins.length; i++) {
       if (pins[i].n !== n) continue;
       var el = elFor(pins[i].selector);
       if (!el) return;
-      var o = el.style.outline;
-      var off = el.style.outlineOffset;
+      var st = flashing.get(el);
+      if (st) clearTimeout(st.t);
+      else st = { outline: el.style.outline, offset: el.style.outlineOffset, t: 0 };
+      flashing.set(el, st);
       el.style.outline = "3px solid #e5484d";
       el.style.outlineOffset = "2px";
       if (el.scrollIntoView) el.scrollIntoView({ block: "nearest", inline: "nearest" });
-      setTimeout(function () {
-        el.style.outline = o;
-        el.style.outlineOffset = off;
-      }, 900);
+      st.t = setTimeout(function () {
+        el.style.outline = st.outline;
+        el.style.outlineOffset = st.offset;
+        flashing.delete(el);
+      }, 1500);
       return;
     }
   }
