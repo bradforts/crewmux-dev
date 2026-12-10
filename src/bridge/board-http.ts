@@ -123,6 +123,7 @@ function serveProposals(
         proposals.answer(id, parsed.data);
         noContent();
       } catch (e) {
+        if (res.headersSent) return void res.destroy(); // already answered (204 sent): nothing left to report
         if (e instanceof ProposalError) error(e.status, e.message);
         else error(500, "could not record the answer");
       }
