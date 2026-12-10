@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { AgentEnvelope, Proposal, ProposalAnswer, normalizeItem, planMark, type HarnessEvent } from "../src/protocol/index.js";
 import { ProposalError, type ProposalView } from "../src/bridge/tools.js";
-import { ProposalBook, formatAnswer, openProposals } from "../src/runtime/proposals.js";
+import { referencedShas } from "../src/runtime/previews.js";
+import { ProposalBook, formatAnswer, openProposals, proposalShas } from "../src/runtime/proposals.js";
 import { formatDelivery } from "../src/runtime/prompt.js";
 import { EventStore } from "../src/persistence/events.js";
 import { openDb } from "../src/persistence/sqlite.js";
@@ -169,6 +170,23 @@ describe("answered history", () => {
     const b = new ProposalBook({ events: () => [proposal("r", "p1", "coder")], running: all, publish: (e) => void published.push(e.envelope) });
     b.answer("p1", { kind: "pick", option: "a" });
     expect(published[0]!.answer).toEqual({ kind: "pick", option: "a" });
+  });
+});
+
+describe("kept shas and empty changes", () => {
+  it("the chosen commit of an answered proposal stays referenced; unchosen options of it do not", () => {
+    const events = [proposal("r", "p1", "coder", "Sign-up"), answerEv("r", "p1", { kind: "pick", option: "b" }), proposal("r", "p2", "coder", "Logo", ["c"])];
+    const book = new ProposalBook({ events: () => events, running: all, publish: () => undefined });
+    expect(referencedShas([], proposalShas(book))).toEqual(new Set(["base1", "c-c", "c-b"])); // open p2 + chosen of answered p1; not p1's c-a
+    const answeredOnly = [events[0]!, events[1]!];
+    const b2 = new ProposalBook({ events: () => answeredOnly, running: all, publish: () => undefined });
+    expect(referencedShas([], proposalShas(b2))).toEqual(new Set(["base1", "c-b"]));
+  });
+
+  it("blank changes lines are dropped when viewing; all blank = no changes", () => {
+    const e = (changes: string[]) => ev("r", { id: "p2", from: "coder", to: "user", type: "question", content: "v2", proposal: { item: "S", base: "base1", options: [opt("a")], changes } });
+    expect(openProposals([e(["fix", "  ", ""])], all)[0]!.changes).toEqual(["fix"]);
+    expect(openProposals([e(["", " "])], all)[0]).not.toHaveProperty("changes");
   });
 });
 

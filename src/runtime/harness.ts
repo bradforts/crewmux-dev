@@ -27,7 +27,7 @@ import { launchCwd, Readiness, wakeLine, WatchScheduler } from "./watch.js";
 import { MessageFeed } from "./message-feed.js";
 import type { WatchConfig } from "../config/schema.js";
 import { PreviewManager, referencedShas } from "./previews.js";
-import { isProposalEvent, ProposalBook } from "./proposals.js";
+import { isProposalEvent, ProposalBook, proposalShas } from "./proposals.js";
 import { changedFiles, resolveCommit } from "../workspace/git.js";
 
 
@@ -283,9 +283,9 @@ export class Harness {
     return boards;
   }
 
-  /** What no prune may touch: the shas on authored boards and those of the open proposals. */
+  /** What no prune may touch: the shas on authored boards, those of the open proposals and the chosen commits of recently answered ones (the human can look at them again). */
   private keptShas(): Set<string> {
-    return referencedShas(this.authoredBoards(), this.proposalBook.list());
+    return referencedShas(this.authoredBoards(), proposalShas(this.proposalBook));
   }
 
   /** Drop the previews of shas no board and no open proposal references any more. */

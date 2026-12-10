@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { z } from "zod";
-import { ArtifactKind, BoardContent, BoardName, CHECKLIST_BOARDS, MessageType, newId, PLAN_BOARD, type Pin, Proposal,ProposalAnswer, ProposalOption, ReviewVerdict, TEAM_BOARD, USER, type AgentEnvelope, type Board, type BoardSummary } from "../protocol/index.js";
+import { ArtifactKind, BoardContent, BoardName, CHECKLIST_BOARDS, MessageType, newId, PLAN_BOARD, type Pin, Proposal, ProposalAnswer, ProposalOption, ReviewVerdict, TEAM_BOARD, USER, type AgentEnvelope, type Board, type BoardSummary } from "../protocol/index.js";
 import type { EventBus } from "../core/event-bus.js";
 import type { PathPolicy } from "../core/policy-engine.js";
 import type { SessionRegistry } from "../core/session-registry.js";
@@ -214,7 +214,7 @@ export const TOOL_INPUTS = {
     path: z.string().optional().describe('Page of the app the options change, default "/"'),
     options: z.array(ProposalOption.omit({ files: true }).extend({ pros: z.array(z.string().max(120)).max(3).optional(), cons: z.array(z.string().max(120)).max(3).optional() })).min(1).max(3).optional()
       .describe("1-3 options, ids a/b/c, each a commit the human can preview"),
-    changes: z.array(z.string().max(200)).max(5).optional().describe("When re-proposing a revised version: one line per pin/note saying what you changed"),
+    changes: z.array(z.string().min(1).max(200)).max(5).optional().describe("When re-proposing a revised version: one line per pin/note saying what you changed"),
   },
   compact: {
     target: z.string().optional().describe("Role to compact; omit for yourself"),

@@ -61,17 +61,24 @@ function scan(events: HarnessEvent[]): Scan {
     const round = key ? (count.get(ck) ?? 0) + 1 : 1;
     if (key) count.set(ck, round);
     const previous = key ? last.get(ck) : undefined;
+    const changes = (m.proposal.changes ?? []).filter((s) => s.trim());
     const view: ProposalView = {
       id: m.id, from: m.from, ts: e.ts, question: m.content,
       ...(m.proposal.item ? { item: m.proposal.item } : {}),
       base: m.proposal.base, path: m.proposal.path, options: m.proposal.options, running: true, round,
-      ...(m.proposal.changes?.length ? { changes: m.proposal.changes } : {}),
+      ...(changes.length ? { changes } : {}),
       ...(previous ? { previous } : {}),
     };
     open.set(m.id, view);
     every.set(m.id, view);
   }
   return { open: [...open.values()], answered: answered.reverse() };
+}
+
+/** The commits whose previews must stay: every open proposal, plus the chosen version of each recently answered one (its history line can be opened again). */
+export function proposalShas(book: Pick<ProposalAccess, "list" | "answered">): { base: string; options: { commit: string }[] }[] {
+  const looked = book.answered().flatMap((a) => (a.chosen ? [{ base: a.base, options: [{ commit: a.chosen.commit }] }] : []));
+  return [...book.list(), ...looked];
 }
 
 /** Proposals the human has not answered yet, oldest first. One whose role is not running stays listed, flagged `running: false` (open the role first, then answer). */
