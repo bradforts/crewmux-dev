@@ -4,3 +4,4 @@ export * from "./artifacts.js";
 export * from "./messages.js";
 export * from "./events.js";
 export * from "./board.js";
+export * from "./proposals.js";
