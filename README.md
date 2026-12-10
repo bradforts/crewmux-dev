@@ -40,6 +40,9 @@ delivers messages between them.
   `debug` and `handoff` boards with `update_board`. `crewmux board export <name>` saves one
   self-contained HTML file to attach to a PR. Checklist boards (one column per topic) can run
   live before/after previews of each change; see [live previews](docs/usage.md#live-beforeafter-previews).
+- **Choose between live options** — mark a plan item `(ให้เลือก)` / `(options)` and the coder proposes up to 3
+  options; you pick, approve or point at elements of the live preview on the board page, and the answer is typed
+  into the coder's terminal. See [proposals](docs/usage.md#proposals-choose-between-live-options).
 - **Coordinator role** — `crewmux open coordinator` starts a role that reads every agent's messages
   in rounds and keeps one `progress` board: the plan's items with status and proof, plus the team's
   decisions and open questions. Project created before it? See

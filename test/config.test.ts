@@ -40,6 +40,10 @@ describe("templates/.crewmux", () => {
     expect(cfg.roles.coordinator!.watch).toEqual({ messages: 5, minutes: 10, quietMinutes: 30 });
   });
 
+  it("guide finds the proposal recipe", () => {
+    expect(searchSections(loadSections(), "proposal options")[0]!.body).toContain("ask_user");
+  });
+
   it("guide finds the progress board recipe, which now carries the team's decisions", () => {
     const sections = loadSections();
     const progress = searchSections(sections, "board progress")[0]!;

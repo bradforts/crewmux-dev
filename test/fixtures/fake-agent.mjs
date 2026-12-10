@@ -18,6 +18,12 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (line === "/quit") process.exit(0);
   const a = /^\/ask (.+)$/.exec(line);
   if (a) { await client.callTool({ name: "ask_user", arguments: { question: a[1] } }); console.log("asked"); continue; }
+  const pr = /^\/propose (\S+) (\S+) (.+)$/.exec(line); // /propose <base> <commit> <item> → a one-option proposal
+  if (pr) {
+    const r = await client.callTool({ name: "ask_user", arguments: { question: "how does this look?", item: pr[3], base: pr[1], options: [{ id: "a", title: "only", commit: pr[2] }] } });
+    console.log(r.isError ? `proposed ERROR ${r.content[0].text}` : "proposed");
+    continue;
+  }
   if (line === "/read") {
     const r = await client.callTool({ name: "read_messages", arguments: {} });
     if (r.isError) { console.log(`read ERROR ${r.content[0].text}`); continue; }

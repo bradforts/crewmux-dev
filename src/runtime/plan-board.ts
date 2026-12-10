@@ -1,4 +1,4 @@
-import { BOARD_LIMITS, PLAN_BOARD, type Board, type BoardCard, type BoardColumn, type BoardKpi, type BoardStatus, type ProofTier } from "../protocol/index.js";
+import { BOARD_LIMITS, PLAN_BOARD, planMark, type Board, type BoardCard, type BoardColumn, type BoardKpi, type BoardStatus, type ProofTier } from "../protocol/index.js";
 
 /**
  * The generated `plan` board: a markdown checklist → columns of cards. Pure (text in → Board out);
@@ -43,7 +43,7 @@ function tierOf(text: string): { text: string; tier?: ProofTier } {
 export function planBoard({ markdown, source, mtime }: PlanInput): Board {
   let title: string | undefined;
   let subtitle: string | undefined;
-  const columns: { title: string; items: { status: BoardStatus; title: string; tier?: ProofTier; body: string[] }[] }[] = [];
+  const columns: { title: string; items: { status: BoardStatus; title: string; tier?: ProofTier; tag?: string; body: string[] }[] }[] = [];
   const outOfScope: string[] = [];
   let section: "intro" | "column" | "oos" = "intro";
   let card: (typeof columns)[number]["items"][number] | undefined;
@@ -96,7 +96,9 @@ export function planBoard({ markdown, source, mtime }: PlanInput): Board {
       continue;
     }
     const { text: cardTitle, tier } = tierOf(text!);
-    card = { status: mark === undefined ? "info" : MARK[mark]!, title: cardTitle || "(untitled)", ...(tier ? { tier } : {}), body: [] };
+    const marked = planMark(cardTitle);
+    const tag = marked.mark === "options" ? "ให้เลือก" : marked.mark === "no-options" ? "ไม่ต้องถาม" : undefined;
+    card = { status: mark === undefined ? "info" : MARK[mark]!, title: marked.text || "(untitled)", ...(tier ? { tier } : {}), ...(tag ? { tag } : {}), body: [] };
     column().items.push(card);
   }
 
@@ -111,6 +113,7 @@ export function planBoard({ markdown, source, mtime }: PlanInput): Board {
       title: clip(it.title, BOARD_LIMITS.title),
       status: it.status,
       ...(it.tier ? { tier: it.tier } : {}),
+      ...(it.tag ? { tags: [it.tag] } : {}),
       ...(it.body.length ? { body: clip(it.body.join("\n"), BOARD_LIMITS.text) } : {}),
     }));
     total += cards.length;

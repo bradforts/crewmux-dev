@@ -216,6 +216,18 @@ Single-flight refresh for mobile.  ← subtitle (first paragraph under the title
 - The KPI tiles (done/total, in progress, blocked, todo) are computed · `###` headings, paragraphs and code blocks are ignored.
 - Which file: the first of `plan.md`, `PLAN.md`, `.crewmux/plan.md`, or set it in `config.yaml` → `boards: { plan: docs/plan.md }` (a path inside the project, no `..` · a symlink pointing outside the project is not read).
 - If an agent writes a board named `plan` with `update_board`, that one is shown instead of the file; delete `.crewmux/state/boards/plan.json` to go back to the file.
+- **Plan marks**: put `(ให้เลือก)` or `(options)` on an item to have the coder propose options for it; `(ไม่ต้องถาม)` or `(no options)` to say it needs no choice. The card shows the mark as a tag and the line is shown without it. You can also tell the planner in words ("let me choose the login page"); it writes the mark.
+
+#### Proposals: choose between live options
+
+For a plan item marked `(ให้เลือก)` / `(options)`, the coder builds up to 3 options (each on its own branch), sends them with `ask_user`, and carries on with other work. They appear in a strip on every live board page (and a `⏸` on the item's card):
+
+- Each option is a box with its title, pros and cons and a live preview of the change next to the "before" (a picker proxy in front of your preview program; with no preview configured the box lists the changed files).
+- **Pick** one (optionally with a note), **approve** a single finished option, ask for **changes**, or choose **none of these** (a note is required; the coder makes new options).
+- **Point at things**: turn on pointing, click an element in the "After" frame and write what should change there; the pins (page, element, selector, your note) go to the coder with your answer.
+- Your answer is typed into the coder's terminal. If that role is not running, open it first, then answer. A proposal waits across a harness restart, and answering twice (two tabs) delivers only the first.
+
+After you pick, the coder applies your note and pins and sends the result back as a single option for approval; once you approve, the item is done and the option branches are deleted. Plain `ask_user` questions are unchanged (`Ctrl-b a`).
 
 #### Export to one file
 

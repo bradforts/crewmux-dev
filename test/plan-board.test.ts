@@ -115,6 +115,21 @@ describe("plan board parser (pure)", () => {
   });
 });
 
+describe("plan marks", () => {
+  it("plan marks become tags and leave the title", () => {
+    const b = parse("# P\n\n## Build\n- [ ] login page (ให้เลือก) 🟢\n- [ ] signup (options)\n- [ ] api client (ไม่ต้องถาม)\n- [ ] cache (no options)\n- [ ] plain\n");
+    const cards = b.columns[0]!.cards;
+    expect(cards.map((c) => [c.title, c.tags])).toEqual([
+      ["login page", ["ให้เลือก"]],
+      ["signup", ["ให้เลือก"]],
+      ["api client", ["ไม่ต้องถาม"]],
+      ["cache", ["ไม่ต้องถาม"]],
+      ["plain", undefined],
+    ]);
+    expect(cards[0]!.tier).toBe("runtime");
+  });
+});
+
 describe("plan board from the project's file (IO edge)", () => {
   const project = () => {
     const root = mkdtempSync(join(tmpdir(), "plan-"));

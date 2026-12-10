@@ -23,3 +23,22 @@ When the plan has items, give each one its own commit, so the human can compare 
    (`kind` is `"new"`, `"changed"` or `"removed"`).
    Write `changes` in words a user would understand ("Sign-up page has a password-strength meter"), not
    file names. For system work with no screen of its own, `path` is the page where the effect shows.
+
+## Items marked `(ให้เลือก)` / `(options)`: propose, do not decide
+When a plan item carries the mark `(ให้เลือก)` or `(options)`, the human chooses between live options
+before you finish it. Do not build one version and call it done.
+1. `base=$(git rev-parse HEAD)`.
+2. For each option (1 to 3, ids `a` `b` `c`): `git worktree add -b option/<item-slug>/<id> <tmp-dir> $base`,
+   build the option there, commit it there, then `git worktree remove <tmp-dir>`. Never switch your own
+   branch and never build options in your own working tree.
+3. Call `ask_user` with `question`, `item` (the plan line's text), `base`, `path` (the page the options
+   change; default `/`) and `options` (`id`, `title`, `pros`, `cons`, `commit` for each). Then continue
+   with items that do not depend on the answer; do not wait.
+4. The answer is typed into your terminal, starting `[crewmux] the user answered your proposal`:
+   - picked an option: merge or cherry-pick that option's commit, apply the note and the pins (each pin
+     names the page, the element and a selector), commit, then send a 1-option proposal with the same
+     `base` so the human can approve the result (or ask for changes);
+   - none of these (`redo`): build new options from the human's note and propose again (same `item`; it
+     replaces the old proposal);
+   - approved: the item is done. Delete the leftovers: `git branch -D option/<item-slug>/<id>` for each option.
+An item marked `(ไม่ต้องถาม)` or `(no options)` is never proposed: just build it.

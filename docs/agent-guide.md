@@ -312,6 +312,7 @@ Single-flight refresh for mobile.  ← subtitle (first paragraph under the title
 
 - Markers: `[x]` done · `[ ]` todo · `[~]` active · `[!]` blocked. Tiers: 🟢 runtime · 🟡 compile · 🟠 static · ⚪ none, anywhere on the item line.
 - KPIs are computed: done/total, in progress, blocked, todo; the banner lists blocked items, or says all done.
+- **Plan marks**: `(ให้เลือก)` or `(options)` on an item line means the coder proposes options for it; `(ไม่ต้องถาม)` or `(no options)` means never. The card shows it as a tag (`ให้เลือก` / `ไม่ต้องถาม`) and the mark leaves the title.
 - `###` headings, paragraphs and fenced code are ignored. Items before the first `##` go into a "Tasks" column.
 - **Authored wins**: if an agent writes a board named `plan` with `update_board`, that board is shown
   instead of the file. To go back to the file, delete `.crewmux/state/boards/plan.json`.
@@ -355,6 +356,7 @@ proof tier on every claim (`runtime` only when you ran it and saw the output).
   `approve` review covers it; an agent's "done" alone stays `active` with a note. Stuck items are `blocked`.
 - KPIs: `done` = `3/8`, `blocked`, `off plan`. Banner: one line, e.g. `on plan, 2 items stuck`.
 - You do not edit `plan.md` and do not add or remove plan items; report only.
+- An item with an open proposal (`ask_user` with `options`; see "Recipe: proposals") is `blocked` "⏸ waiting for you"; the picked option and the approval go into **Decisions**.
 - Live preview: when the coder's report has a `preview` block (`before`, `after`, `path`, `changes`), copy it onto the
   card verbatim. Never invent commits or changes; no block means no `preview`. Coders make one commit per plan item
   to provide it. If `update_board` refuses a ref, send the board again without that card's `preview` (keep the
@@ -399,6 +401,22 @@ proof tier on every claim (`runtime` only when you ran it and saw the output).
 - Cards: done items with their proof tier; in-progress with what is left; next steps in order;
   questions for the human (`blocked`); files = one card per path with a one-line reason (no file contents).
 - Banner: one line for whoever picks it up. Put pending message ids in the body of the relevant card.
+
+### Recipe: proposals — options for a plan item (ask_user)
+
+- When: a plan item is marked `(ให้เลือก)` / `(options)` (the planner or the human wrote the mark). Never for an item marked `(ไม่ต้องถาม)` / `(no options)`.
+- Build 1 to 3 options, each as a commit on its own branch, without touching your own branch:
+  `base=$(git rev-parse HEAD)`, then per option `git worktree add -b option/<item-slug>/<id> <tmp> $base`, build, commit there, `git worktree remove <tmp>`.
+- Call `ask_user({ question, item, base, path, options })`. `item` = the plan line's text, `base` = the sha above, `path` = the page the options change
+  (default `/`), `options` = 1 to 3 of `{ id: "a"|"b"|"c", title (max 60), pros (max 3), cons (max 3), commit }`.
+  Then continue with items that do not depend on it. A newer proposal for the same item replaces the old one.
+- The human sees the options on the progress page (live before/after preview, changed files if no preview is configured) and answers
+  there; the answer is typed into your terminal, first line `[crewmux] the user answered your proposal <id> (<item>): ...`:
+  `option X` (pick), `option X, with changes:` (pick plus note and pins), `approved`, `changes requested:` (1-option proposals),
+  or `none of these — make new options:` (redo). Pins name the page, the element and a CSS selector.
+- After a pick: merge or cherry-pick that option, apply the note and the pins, commit, and send a 1-option proposal with the **same `base`**.
+  After a redo: new options, same `item`. After approval: the item is done; run `git branch -D option/<item-slug>/<id>` for each option.
+- A question without `options` behaves as before: end your turn, the answer arrives as normal input (Ctrl-b a jumps to the asker).
 
 ## 6. Rules
 

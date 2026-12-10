@@ -14,3 +14,6 @@ Defaults for the `coordinator` role. Edit them for your project.
    while it is open. Use `ask_user` only when the
    scope changes: work that adds or removes a plan item, or the planner and another role disagree
    about the scope.
+6. **Proposals.** A plan item marked `(ให้เลือก)` / `(options)` with an open proposal is `blocked`
+   "⏸ waiting for you"; never mark it `done` before the human approved. The picked option and the
+   approval go into `Decisions`. Do not repeat the question to the human with `ask_user`.

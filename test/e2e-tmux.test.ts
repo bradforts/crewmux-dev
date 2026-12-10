@@ -10,7 +10,7 @@ import { openDb } from "../src/persistence/sqlite.js";
 import { Harness } from "../src/runtime/harness.js";
 import { chromeCommands } from "../src/terminal/chrome.js";
 import { sendControl, startControlServer, stopControlServer } from "../src/runtime/control.js";
-import type { Server } from "node:http";
+import { request as httpRequest, type Server } from "node:http";
 import * as tmux from "../src/terminal/tmux.js";
 import type { HarnessEvent } from "../src/protocol/index.js";
 
@@ -323,6 +323,46 @@ describe.skipIf(!hasTmux)("e2e: native CLIs in tmux, talking through the harness
       const b = await (await fetch(json)).json();
       return b.columns[0].cards.length === 3 && b.banner?.status === "blocked";
     });
+  });
+
+  it("a proposal from a coder session: listed on the board, approved with the board's origin, typed into the coder's terminal", { timeout: 30000 }, async () => {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+    git("init", "-q");
+    git("config", "user.email", "e2e@example.com");
+    git("config", "user.name", "e2e");
+    writeFileSync(join(root, "page.txt"), "before\n");
+    git("add", "page.txt");
+    git("commit", "-q", "-m", "base");
+    const base = git("rev-parse", "HEAD");
+    writeFileSync(join(root, "page.txt"), "after\n");
+    git("commit", "-q", "-am", "option a");
+    const option = git("rev-parse", "HEAD");
+
+    const coder = harness.sessions.byRole("coder")?.status === "running" ? harness.sessions.byRole("coder")! : await harness.launch("coder", { reload: true });
+    await waitFor("coder ready", async () => (await tmux.capturePane(coder.pane)).includes("ready role=coder"));
+    await tmux.pasteAndSubmit(coder.pane, `/propose ${base} ${option} login-page`, 50);
+    await waitFor("proposed", async () => (await tmux.capturePane(coder.pane)).includes("proposed"));
+
+    const url = new URL(harness.boardUrl("plan"));
+    const list = async () => ((await (await fetch(`${url.origin}/board/proposals.json${url.search}`)).json()) as { proposals: { id: string; from: string; item: string; options: { files?: string[] }[] }[] }).proposals;
+    const open = await list();
+    expect(open).toHaveLength(1);
+    expect(open[0]).toMatchObject({ from: "coder", item: "login-page" });
+    expect(open[0]!.options[0]!.files).toEqual(["page.txt"]);
+
+    // Origin must equal the request's Host exactly, so use node:http (fetch would not let a script set it freely).
+    const post = (origin: string) => new Promise<number>((resolveStatus, reject) => {
+      const body = JSON.stringify({ kind: "approve" });
+      const req = httpRequest({ host: url.hostname, port: url.port, method: "POST", path: `/board/proposals/${open[0]!.id}/answer${url.search}`,
+        headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body), origin } }, (res) => { res.resume(); res.on("end", () => resolveStatus(res.statusCode ?? 0)); });
+      req.on("error", reject);
+      req.end(body);
+    });
+    expect(await post("http://evil.example")).toBe(403);
+    expect(await post(`http://${url.host}`)).toBe(204);
+    await waitFor("answer typed into the coder", async () => (await tmux.capturePane(coder.pane)).includes("[crewmux] the user answered your proposal"));
+    expect(await list()).toEqual([]);
+    expect(await post(`http://${url.host}`)).toBe(409);
   });
 
   it("board export (the real CLI): one self-contained file with the data embedded and no view token", { timeout: 30000 }, async () => {
