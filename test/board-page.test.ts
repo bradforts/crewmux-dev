@@ -503,6 +503,8 @@ describe("board page: pointing and pins", () => {
     ],
     ...over,
   });
+  const restore: (() => void)[] = [];
+  afterEach(() => { for (const f of restore.splice(0)) f(); });
   type Stub = { posts: { msg: unknown; origin: unknown }[]; win: object };
   const setup = async (proposals: unknown[], fetchOver?: (url: string) => Response | undefined) => {
     const sent: { url: string; init?: RequestInit }[] = [];
@@ -518,6 +520,8 @@ describe("board page: pointing and pins", () => {
     // happy-dom's iframe contentWindow is not a postMessage target we can watch: give each frame a stub window
     const stubs = new Map<unknown, Stub>();
     const proto = (page.win as unknown as { HTMLIFrameElement: { prototype: object } }).HTMLIFrameElement.prototype;
+    const saved = Object.getOwnPropertyDescriptor(proto, "contentWindow");
+    restore.push(() => { if (saved) Object.defineProperty(proto, "contentWindow", saved); else delete (proto as Record<string, unknown>).contentWindow; });
     Object.defineProperty(proto, "contentWindow", { configurable: true, get(this: Element) {
       let s = stubs.get(this);
       if (!s) { const posts: Stub["posts"] = []; s = { posts, win: { postMessage: (msg: unknown, origin: unknown) => posts.push({ msg, origin }) } }; stubs.set(this, s); }
@@ -636,6 +640,30 @@ describe("board page: pointing and pins", () => {
     button(t.doc, "#pvPanel .pinbox", "ส่ง").click();
     await settle();
     expect(JSON.parse(String(t.sent[0]!.init!.body)).pins).toHaveLength(8);
+  });
+
+  it("double-clicking send posts exactly one answer and locks the pin box meanwhile", async () => {
+    const t = await openChanges();
+    message(t.win, { data: picked(), origin: AFTER, source: t.frame("after").stub!.win });
+    await settle();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const w = t.win as unknown as { fetch: (u: string, i?: RequestInit) => Promise<Response> };
+    const orig = w.fetch;
+    w.fetch = (u, i) => u.includes("/answer") ? gate.then(() => orig(u, i)) : orig(u, i);
+    const send = button(t.doc, "#pvPanel .pinbox", "ส่ง");
+    send.click();
+    send.click();
+    await settle();
+    expect(send.hasAttribute("disabled")).toBe(true);
+    expect(t.doc.querySelector("#pvPanel .pinbox textarea")!.hasAttribute("disabled")).toBe(true);
+    expect(t.doc.querySelector("#pvPanel .pin input")!.hasAttribute("disabled")).toBe(true);
+    expect(t.doc.querySelector("#pvPanel .pin button")!.hasAttribute("disabled")).toBe(true);
+    release();
+    await settle();
+    send.click();
+    await settle();
+    expect(t.sent).toHaveLength(1);
   });
 
   it("1-option proposal sends kind changes", async () => {
