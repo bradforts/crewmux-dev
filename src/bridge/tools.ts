@@ -67,6 +67,29 @@ export interface MessageAccess {
   read(role: string, limit: number): MessagePage;
 }
 
+/** Life of one preview program (one per commit sha). */
+export type PreviewState = "starting" | "ready" | "failed";
+
+export interface PreviewStatus {
+  state: PreviewState;
+  /** Port on 127.0.0.1 the program listens on, once known. */
+  port?: number;
+  /** Last log lines when `failed`. */
+  log?: string;
+  /** false when the ready response refuses framing (X-Frame-Options / CSP frame-ancestors). */
+  framable?: boolean;
+}
+
+/** Preview programs as the bridge sees them. Injected by runtime (which owns the processes). */
+export interface PreviewAccess {
+  /** Idempotent: starts the program at this full sha if it is not running, returns its status. */
+  start(sha: string): PreviewStatus;
+  /** undefined when this sha was never started. */
+  status(sha: string): PreviewStatus | undefined;
+  /** Marks the preview as being looked at (idle tracking). */
+  touch(sha: string): void;
+}
+
 export interface BridgeDeps {
   bus: EventBus;
   sessions: SessionRegistry;
