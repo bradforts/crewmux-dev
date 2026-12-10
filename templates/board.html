@@ -93,6 +93,51 @@ svg.edges.labels{z-index:2}
 .list span{color:var(--muted);font-size:.82rem;overflow-wrap:anywhere}
 .list b{overflow-wrap:anywhere}
 .list .kind{font-style:normal;font-weight:600;font-size:.72rem;color:var(--info);background:var(--infobg);border-radius:6px;padding:1px 7px;margin-left:8px;vertical-align:middle}
+/* checklist layout: tree on the left, detail with before/after frames on the right */
+.checklist{display:flex;gap:14px;align-items:stretch;min-height:560px}
+.tree{width:300px;flex:none;font-size:.88rem;line-height:1.5;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px;align-self:flex-start}
+.topic-head{display:flex;justify-content:space-between;gap:8px;width:100%;margin-top:8px;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:700;text-align:left;cursor:pointer}
+.topic-head:first-child{margin-top:0}
+.topic-head .tt{overflow-wrap:anywhere}
+.topic-count{color:var(--muted);font-weight:400;white-space:nowrap}
+.g{display:inline-block;width:1.25em;flex:none}
+.bar{height:4px;background:var(--line);border-radius:2px;margin:3px 0 4px}
+.bar i{display:block;height:4px;background:var(--done);border-radius:2px}
+.item{display:flex;width:100%;padding:4px 6px 4px 18px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.item span{overflow-wrap:anywhere}
+.item:hover{background:var(--todobg)}
+.item.sel{background:var(--activebg);outline:1px solid var(--active)}
+.panel{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;min-width:0}
+.panel>.hint{color:var(--muted);margin:0;padding:8px 12px;font-size:.88rem;overflow-wrap:anywhere}
+.ph{padding:8px 12px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.ph h2{margin:0;font-size:1.05rem;flex:1;overflow-wrap:anywhere}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{padding:5px 14px;border:0;background:none;color:inherit;font:inherit;font-size:.82rem;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--panel)}
+.changes{padding:8px 12px;font-size:.82rem;background:var(--bg);border-bottom:1px solid var(--line)}
+.changes b{margin-right:6px}
+.chg{display:inline-block;margin:2px 4px 2px 0;padding:1px 8px;border-radius:10px;font-size:.78rem;overflow-wrap:anywhere}
+.chg.new{background:var(--donebg);color:var(--done)}
+.chg.changed{background:#fef3c7;color:#92400e}
+.chg.removed{background:var(--blockedbg);color:var(--blocked)}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .chg.changed{background:#2a2110;color:#fbbf24}}
+:root[data-theme="dark"] .chg.changed{background:#2a2110;color:#fbbf24}
+.body{padding:12px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9rem}
+.frames{flex:1;padding:12px;display:flex;gap:12px}
+.pane{flex:1;min-width:0;display:flex;flex-direction:column}
+.lbl{font-size:.78rem;font-weight:700;margin-bottom:4px}
+.frame{flex:1;border:1px solid var(--line);border-radius:8px;overflow:hidden;display:flex;flex-direction:column;min-height:420px}
+.fbar{background:var(--todobg);padding:5px 8px;font-size:.74rem;color:var(--muted);overflow-wrap:anywhere}
+.fbody{flex:1;display:flex;flex-direction:column}
+.fbody iframe{flex:1;width:100%;min-height:420px;border:0;background:#fff}
+.fbody .msg{margin:auto;padding:24px;color:var(--muted);text-align:center;overflow-wrap:anywhere}
+.fbody pre{margin:0;padding:10px;font-size:.75rem;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--code);color:var(--ink);max-height:420px;overflow:auto}
+.fbody a{color:var(--active)}
+@media (max-width:900px){
+  .checklist{flex-direction:column}
+  .tree{width:auto;align-self:stretch}
+  .frames{flex-direction:column}
+}
 @media (max-width:640px){
   .cols{grid-auto-flow:row;grid-auto-columns:auto;grid-template-columns:1fr;gap:18px;padding:12px 56px 12px 12px}
   .num{min-width:calc(50% - 5px);flex:1 1 calc(50% - 5px)}
@@ -111,6 +156,7 @@ svg.edges.labels{z-index:2}
   <div class="board" id="boardArea">
     <aside class="side" id="side"><h2>Select a card</h2><p class="hint">Solid line = flow / delivered · dashed = back or waiting for a reply · dotted = reference</p></aside>
     <div class="canvas"><div class="stage" id="stage"><svg class="edges" id="edges" aria-hidden="true"></svg><div class="cols" id="cols"></div><svg class="edges labels" id="labels" aria-hidden="true"></svg></div></div>
+    <div class="checklist" id="checklist" hidden><nav class="tree" id="tree" aria-label="checklist"></nav><section class="panel" id="panel"></section></div>
   </div>
   <section class="oos" id="oos" hidden><h2>Out of scope</h2><ul id="oosList"></ul></section>
   <div class="list" id="list" hidden></div>
@@ -129,8 +175,21 @@ const POLL_MS = 2500;
 const svgNS = "http://www.w3.org/2000/svg";
 const token = new URLSearchParams(location.search).get("t") || "";
 const withToken = (path) => path + "?t=" + encodeURIComponent(token);
-const listMode = location.pathname.replace(/\/+$/, "") === "/board";
+const boardPath = location.pathname.replace(/\/+$/, "");
+const listMode = boardPath === "/board";
 const $ = (id) => document.getElementById(id);
+// Exported file: the data is embedded (JSON, parsed — never evaluated); nothing is fetched.
+const snapshot = document.getElementById("board-snapshot");
+/** Checklist tree glyphs per card status. */
+const GLYPH = { done: "☑", active: "◐", blocked: "✕", todo: "☐", info: "☐" };
+const CHANGE = { new: "+ ", changed: "~ ", removed: "− " };
+const SIDES = { before: { label: "Before", starting: "starting the old version…", missing: "did not exist before" },
+  after: { label: "After", starting: "starting the new version…", missing: "not built yet" } };
+const PREVIEW_STARTING_MS = 1000;
+const PREVIEW_HEARTBEAT_MS = 30000;
+/** Only the harness's own preview hosts may be framed or linked (the URL comes from the harness, but stay strict). */
+const previewUrl = (u) => typeof u === "string" && /^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(u) ? u : "";
+const shortSha = (ref) => /^[0-9a-f]{40,64}$/i.test(ref) ? ref.slice(0, 7) : ref;
 
 /** Build an element; text is always textContent (board data is untrusted). */
 function h(tag, attrs, ...children) {
@@ -157,6 +216,14 @@ let board = null;
 let lastText = "";
 let selected = null;
 const hidden = new Set();
+/** Checklist UI state that must survive the 2.5 s re-render: folded topics (column ids) and the tab. */
+const folded = new Set();
+let view = "after";
+/**
+ * The open checklist detail. Its frames are built once per card and only touched when a side's
+ * content changes, so a re-render never reloads an iframe (that would wipe the human's clicks).
+ */
+const detail = { id: null, key: "", panes: null, sides: null, error: "", timer: 0, gen: 0 };
 
 function setLive(ok, text) {
   $("live").classList.toggle("off", !ok);
@@ -183,6 +250,20 @@ function render() {
       h("b", { text: k.value, style: st ? { color: `var(${st.c})` } : {} }), h("span", { text: k.label }), k.hint ? h("small", { text: k.hint }) : null);
   }));
   const cards = b.columns.flatMap((c) => c.cards);
+  const oos = b.outOfScope || [];
+  $("oos").hidden = !oos.length;
+  $("oosList").replaceChildren(...oos.map((t) => h("li", { text: t })));
+  if (selected && !cards.some((c) => c.id === selected)) selected = null;
+  const checklist = b.layout === "checklist";
+  for (const el of [$("legend"), $("side"), document.querySelector(".canvas")]) el.hidden = checklist;
+  $("checklist").hidden = !checklist;
+  if (checklist) {
+    $("cols").replaceChildren();
+    renderTree();
+    checklistDetail();
+    return;
+  }
+  closeDetail();
   $("legend").replaceChildren(...Object.keys(STATUS).map((k) => {
     const st = STATUS[k];
     const n = cards.filter((c) => c.status === k).length;
@@ -194,10 +275,6 @@ function render() {
   $("cols").replaceChildren(...b.columns.map((col) => h("section", { class: "col" },
     h("h2", {}, col.title, h("span", { class: "count", text: String(col.cards.length) })),
     ...(col.cards.length ? col.cards.map(cardEl) : [h("div", { class: "tag", text: "empty" })]))));
-  const oos = b.outOfScope || [];
-  $("oos").hidden = !oos.length;
-  $("oosList").replaceChildren(...oos.map((t) => h("li", { text: t })));
-  if (selected && !cards.some((c) => c.id === selected)) selected = null;
   showDetails();
   requestAnimationFrame(drawEdges);
 }
@@ -246,6 +323,172 @@ function showDetails() {
   side.replaceChildren(h("h2", { text: c.title }), dl);
 }
 
+/** Checklist tree: a column is a main topic (folds), its cards are the subtopics. */
+function renderTree() {
+  const topics = board.columns.map((col) => {
+    const done = col.cards.filter((c) => c.status === "done").length, total = col.cards.length;
+    const open = !folded.has(col.id);
+    const head = h("button", { class: "topic-head", type: "button", "aria-expanded": String(open) },
+      h("span", { class: "tt" }, h("span", { class: "g", text: total && done === total ? "☑" : "☐" }), col.title),
+      h("span", { class: "topic-count", text: `${done}/${total}` }));
+    head.addEventListener("click", () => { folded.has(col.id) ? folded.delete(col.id) : folded.add(col.id); render(); });
+    const bar = h("div", { class: "bar" }, h("i", { style: { width: `${total ? (done / total) * 100 : 0}%` } }));
+    const subs = h("div", { class: "subs" }, ...col.cards.map((c) => {
+      const el = h("button", { class: "item" + (selected === c.id ? " sel" : ""), type: "button", "data-id": c.id, "aria-label": `${c.title} — ${statusOf(c.status).label}` },
+        h("span", { class: "g", text: GLYPH[c.status] || "☐" }), h("span", { text: c.title }));
+      el.addEventListener("click", () => { selected = c.id; render(); });
+      return el;
+    }));
+    subs.hidden = !open;
+    return h("div", { class: "topic" }, head, bar, subs);
+  });
+  $("tree").replaceChildren(...topics);
+}
+
+function selectedCard() {
+  return selected ? board.columns.flatMap((col) => col.cards).find((c) => c.id === selected) : undefined;
+}
+
+/** Stop polling the open card's previews; answers still in flight are dropped (gen changes). */
+function closeDetail() {
+  clearTimeout(detail.timer);
+  detail.gen++;
+  detail.id = null;
+  detail.key = "";
+  detail.panes = null;
+  detail.sides = null;
+  detail.error = "";
+}
+
+/** The right side of the checklist. Rebuilt per card; on a re-render only the parts that changed. */
+function checklistDetail() {
+  const panel = $("panel");
+  const c = selectedCard();
+  const key = c && c.preview ? JSON.stringify([c.preview.before, c.preview.after, c.preview.path]) : "";
+  if (!c || detail.id !== c.id || detail.key !== key) {
+    closeDetail();
+    if (!c) {
+      panel.replaceChildren(h("div", { class: "ph" }, h("h2", { text: "Select an item" })),
+        h("p", { class: "hint", text: "Pick a subtopic on the left to see what changed and the program before and after." }));
+      return;
+    }
+    detail.id = c.id;
+    detail.key = key;
+    detail.panes = c.preview ? { before: makePane("before"), after: makePane("after") } : null;
+    panel.replaceChildren(h("div", { class: "ph" }), h("div", { class: "changes" }), h("p", { class: "hint" }), h("p", { class: "body" }),
+      h("div", { class: "frames" }, ...(detail.panes ? [detail.panes.before.root, detail.panes.after.root] : [])));
+    if (c.preview && !snapshot) previewTick("POST");
+  }
+  paintDetail();
+}
+
+function makePane(side) {
+  const body = h("div", { class: "fbody" });
+  const bar = h("div", { class: "fbar" });
+  const root = h("div", { class: "pane", "data-side": side }, h("div", { class: "lbl", text: SIDES[side].label }), h("div", { class: "frame" }, bar, body));
+  return { root, bar, body, key: null };
+}
+
+/** Header, chips, hint and frames of the open card, from the board and the last preview status. */
+function paintDetail() {
+  const c = selectedCard();
+  const panel = $("panel");
+  if (!c || !panel.querySelector(".ph")) return;
+  const p = c.preview;
+  const seg = h("div", { class: "seg", role: "group", "aria-label": "view" }, ...[["before", "Before"], ["after", "After"], ["both", "Side by side"]].map(([v, label]) => {
+    const btn = h("button", { type: "button", "data-v": v, "aria-pressed": String(view === v), text: label });
+    btn.addEventListener("click", () => { view = v; paintDetail(); });
+    return btn;
+  }));
+  panel.querySelector(".ph").replaceChildren(h("h2", { text: c.title }), pill(c.status), p ? seg : null);
+  const changes = panel.querySelector(".changes");
+  changes.hidden = !p;
+  changes.replaceChildren(...(p ? [h("b", { text: "What changed" }), ...p.changes.map((x) => h("span", { class: "chg " + x.kind, text: (CHANGE[x.kind] || "") + x.text }))] : []));
+  const hint = panel.querySelector(".hint");
+  hint.textContent = p ? (snapshot ? "live preview needs crewmux running" : detail.error) : "";
+  hint.hidden = !hint.textContent;
+  const body = panel.querySelector(".body");
+  body.textContent = p ? "" : c.body || "";
+  body.hidden = !!p || !c.body;
+  const frames = panel.querySelector(".frames");
+  // a 404 (previews not configured, card gone) leaves only the chips and the error
+  frames.hidden = !p || (!!detail.error && !detail.sides);
+  if (!p || !detail.panes) return;
+  for (const side of ["before", "after"]) {
+    const pane = detail.panes[side];
+    pane.root.hidden = view !== "both" && view !== side;
+    paintPane(pane, side, p);
+  }
+}
+
+/** One side's frame. Its content is replaced only when it differs, so a live iframe is never reloaded. */
+function paintPane(pane, side, p) {
+  const ref = p[side];
+  const st = detail.sides && detail.sides[side];
+  const url = st ? previewUrl(st.url) : "";
+  let key, make;
+  if (!ref) {
+    key = "missing";
+    make = () => [h("p", { class: "msg", text: SIDES[side].missing })];
+  } else if (snapshot) {
+    key = "snapshot";
+    make = () => [h("p", { class: "msg", text: `${side} · ${shortSha(ref)}` })];
+  } else if (st && st.state === "ready" && url && st.framable !== false) {
+    key = "frame " + url;
+    make = () => [h("iframe", { src: url, title: `${SIDES[side].label}: ${url}` })];
+  } else if (st && st.state === "ready" && url) {
+    key = "tab " + url;
+    make = () => [h("p", { class: "msg" }, "This program does not allow being shown in a frame. ",
+      h("a", { href: url, target: "_blank", rel: "noopener noreferrer", text: "open in new tab" }))];
+  } else if (st && st.state === "failed") {
+    key = "failed " + (st.log || "");
+    make = () => [h("p", { class: "msg", text: `the ${side === "before" ? "old" : "new"} version failed to start` }), h("pre", { text: st.log || "(no log)" })];
+  } else {
+    // not answered yet, starting, or stopped by the harness (restarted by previewTick)
+    key = "starting";
+    make = () => [h("p", { class: "msg", text: SIDES[side].starting })];
+  }
+  pane.bar.textContent = [url ? url.replace(/^http:\/\//, "") : p.path || "/", ref ? shortSha(ref) : ""].filter(Boolean).join(" · ");
+  if (pane.key === key) return;
+  pane.key = key;
+  pane.body.replaceChildren(...make());
+}
+
+/**
+ * Ask the harness about the open card's previews. POST starts both programs (on open, and again
+ * when a side that has a commit was stopped, e.g. idle while the tab slept); GET only reports and
+ * counts as a heartbeat. Every second while a side is starting, every 30 s otherwise.
+ */
+async function previewTick(method) {
+  const gen = detail.gen;
+  const id = detail.id;
+  let next = PREVIEW_HEARTBEAT_MS;
+  try {
+    const res = await fetch(withToken(`${boardPath}/preview/${encodeURIComponent(id)}`), { method, cache: "no-store" });
+    const data = await res.json().catch(() => ({}));
+    if (gen !== detail.gen) return;
+    if (!res.ok) {
+      detail.error = (data && typeof data.error === "string" && data.error) || `harness answered ${res.status}`;
+      detail.sides = null;
+      paintDetail();
+      if (res.status === 404 || res.status === 401) return; // nothing to watch
+    } else {
+      detail.error = "";
+      detail.sides = data;
+      paintDetail();
+      const p = (selectedCard() || {}).preview;
+      const stopped = p && ["before", "after"].some((s) => p[s] && data[s] && data[s].state === "none");
+      if (method === "GET" && stopped) return previewTick("POST");
+      if (["before", "after"].some((s) => data[s] && data[s].state === "starting")) next = PREVIEW_STARTING_MS;
+    }
+  } catch {
+    if (gen !== detail.gen) return;
+    detail.error = "harness not reachable — is crewmux running?";
+    paintDetail();
+  }
+  detail.timer = setTimeout(() => previewTick("GET"), next);
+}
+
 /** Connectors between cards, drawn in the stage's coordinates (scrolls with the columns). */
 function drawEdges() {
   const svg = $("edges");
@@ -254,7 +497,7 @@ function drawEdges() {
   // lines go under the cards, labels over them (a label may be wider than the gap between columns)
   const labels = $("labels");
   labels.replaceChildren();
-  if (!board) return;
+  if (!board || board.layout === "checklist") return; // no connectors in the checklist tree
   const box = stage.getBoundingClientRect();
   svg.setAttribute("width", stage.scrollWidth);
   svg.setAttribute("height", stage.scrollHeight);
@@ -347,9 +590,7 @@ async function poll() {
 
 if (typeof ResizeObserver === "function") new ResizeObserver(() => drawEdges()).observe($("stage"));
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawEdges);
-const snapshot = document.getElementById("board-snapshot");
 if (snapshot) {
-  // Exported file: the data is embedded (JSON, parsed — never evaluated); nothing is fetched.
   const data = JSON.parse(snapshot.textContent);
   board = data.board;
   $("allBoards").hidden = true;
