@@ -133,6 +133,7 @@ export class PreviewManager implements PreviewAccess {
     child.on("error", (err) => this.fail(e, `could not start: ${err.message}`));
     child.on("exit", (code, signal) => {
       if (e.child !== child) return;
+      killGroup(child); // the leader is gone; anything it left in its group goes too
       e.child = undefined;
       if (e.state !== "failed") this.fail(e, `program exited (${signal ?? `code ${code}`})`);
     });
