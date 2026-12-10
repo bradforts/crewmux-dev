@@ -174,6 +174,17 @@ svg.edges.labels{z-index:2}
 .pinbox textarea{min-height:2.4em}
 .redo{margin-top:10px;align-items:flex-start}
 .redo textarea{flex:1 1 260px;min-height:2.4em;font:inherit;font-size:.88rem;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit}
+.prop .round{margin:0 0 6px;font-weight:600;color:var(--active);font-size:.9rem}
+.prop .prev,.prop .chg{margin:0 0 10px;font-size:.85rem;overflow-wrap:anywhere}
+.prop .prev b,.prop .chg b{display:block;color:var(--muted);font-size:.78rem}
+.prop .prev p,.prop .prev ol,.prop .chg ul{margin:2px 0 0}
+.prop .prev ol,.prop .chg ul{padding-left:1.3em}
+.prop button.small{font-size:.78rem;padding:3px 8px;color:var(--muted)}
+.prop .showhidden{margin-top:8px}
+.redowarn{margin:6px 0 0;font-size:.85rem;color:var(--blocked)}
+#ansList{display:flex;flex-direction:column;gap:4px;margin:0 0 12px}
+#ansList .ans{font:inherit;font-size:.85rem;color:var(--muted);text-align:left;background:none;border:0;padding:2px 0;overflow-wrap:anywhere}
+#ansList button.ans{cursor:pointer;text-decoration:underline dotted}
 .pstate{margin:8px 0 0;font-size:.85rem;overflow-wrap:anywhere}
 .pstate.err{color:var(--blocked)}
 .wait{flex:none;margin-left:auto;cursor:pointer;font-size:.9rem}
@@ -194,7 +205,7 @@ svg.edges.labels{z-index:2}
 <body>
 <div class="wrap">
   <nav class="tabs" id="tabs" aria-label="boards" hidden></nav>
-  <div id="proposals" hidden><div id="propList"></div><section class="panel" id="pvPanel" hidden></section></div>
+  <div id="proposals" hidden><div id="propList"></div><div id="ansList"></div><section class="panel" id="pvPanel" hidden></section></div>
   <h1 id="title">Loading board…</h1>
   <p class="sub" id="subtitle"></p>
   <div class="meta"><span class="live" id="live"><i></i><span id="liveText">connecting</span></span><span id="updated"></span><a id="allBoards" href="#" style="color:inherit">all boards</a></div>
@@ -726,6 +737,16 @@ const sentIds = new Set(); // answered; the section waits until the proposal lea
 const inflight = new Set(); // answer POST sent, no reply yet: buttons stay disabled across re-renders
 const failures = new Map(); // proposal id -> the server's error text
 const drafts = new Map(); // proposal id -> text typed in the "think again" box (survives re-renders)
+const redoWarn = new Map(); // proposal id -> "write what you want first" (shown under the redo box only)
+let answered = []; // the 5 most recently answered proposals, newest first
+const ANSWERED_MS = 24 * 3600 * 1000;
+const hiddenKey = (id) => `crewmux.hidden.${id}`;
+function readHidden(id) {
+  try { const v = JSON.parse(localStorage.getItem(hiddenKey(id)) || "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; }
+}
+function writeHidden(id, list) {
+  try { if (list.length) localStorage.setItem(hiddenKey(id), JSON.stringify(list)); else localStorage.removeItem(hiddenKey(id)); } catch { /* storage off */ }
+}
 
 function waitMark(key) {
   const m = h("span", { class: "wait", role: "button", tabindex: "0", title: "รอคำตอบ", "aria-label": "รอคำตอบ — ไปที่ข้อเสนอ", text: "⏸" });
@@ -749,7 +770,7 @@ function closePv() {
 
 function openOption(p, o, changes) {
   const preview = { changes: (o.files || []).map((text) => ({ kind: "changed", text })), before: p.base, after: o.commit, path: p.path };
-  pv = { pid: p.id, opt: o.id, title: `${p.item || p.question} — ${o.title}`, preview, single: p.options.length === 1, changes: !!changes, pointing: !!changes, pins: [], note: "", posted: null, ui: null };
+  pv = { answered: !!p.answered, pid: p.id, opt: o.id, title: `${p.item || p.question} — ${o.title}`, preview, single: p.options.length === 1, changes: !!changes, pointing: !!changes, pins: [], note: "", posted: null, ui: null };
   if (changes) view = "after"; // pins go on the After frame only
   $("pvPanel").hidden = false;
   openDetail(subject());
@@ -853,6 +874,7 @@ const downHint = (p) => `${p.from} ไม่ได้เปิดอยู่ �
 
 async function answer(p, body) {
   failures.delete(p.id);
+  redoWarn.delete(p.id);
   inflight.add(p.id);
   syncPins();
   const sec = document.querySelector(`[data-proposal="${CSS.escape(p.id)}"]`);
@@ -903,62 +925,100 @@ function proposalEl(p) {
     b.addEventListener("click", fn);
     return b;
   };
-  const boxes = p.options.map((o) => h("div", { class: "opt", "data-opt": o.id },
+  const stored = readHidden(p.id).filter((id) => p.options.some((o) => o.id === id));
+  const hiddenIds = !single && stored.length < p.options.length ? stored : [];
+  const shown = p.options.filter((o) => !hiddenIds.includes(o.id));
+  const hideBtn = (o) => btn("ไม่เอาแบบนี้", () => { writeHidden(p.id, [...readHidden(p.id), o.id]); renderProposals(); }, "small");
+  const boxes = shown.map((o) => h("div", { class: "opt", "data-opt": o.id },
     h("h3", { class: "ot", text: o.title }),
     h("ul", {}, ...(o.pros || []).map((t) => h("li", { class: "pro", text: "✓ " + t })), ...(o.cons || []).map((t) => h("li", { class: "con", text: "✗ " + t }))),
     previewsOn !== true && o.files && o.files.length ? h("div", { class: "files", text: o.files.join("\n"), style: { "white-space": "pre-line" } }) : null,
     h("div", { class: "acts" },
+      shown.length > 1 ? hideBtn(o) : null,
       btn("ดูตัวอย่าง", () => openOption(p, o, false)),
       btn(single ? "ขอแก้…" : "เลือก แต่ขอแก้…", () => openOption(p, o, true)),
       confirmBtn(btn, `${p.id}/${o.id}`, single ? "✓ อนุมัติ" : "✓ เลือกแบบนี้",
         () => answer(p, single ? { kind: "approve" } : { kind: "pick", option: o.id })))));
   const state = h("p", { class: "pstate" + (failures.has(p.id) ? " err" : ""), role: "status", text: sent ? "ส่งแล้ว — รอทีมส่งเวอร์ชันใหม่" : failures.get(p.id) || (down ? downHint(p) : "") });
   state.hidden = !state.textContent;
+  const showHidden = hiddenIds.length ? btn(`แสดงแบบที่ซ่อน (${hiddenIds.length})`, () => { writeHidden(p.id, []); renderProposals(); }, "small showhidden") : null;
   let redo = null;
   if (!single) {
     const ta = h("textarea", { rows: "2", placeholder: "อยากได้แบบไหน", "aria-label": "อยากได้แบบไหน" });
     ta.value = drafts.get(p.id) || "";
-    ta.addEventListener("input", () => drafts.set(p.id, ta.value));
+    const warn = h("p", { class: "redowarn", role: "status", text: redoWarn.get(p.id) || "" });
+    warn.hidden = !warn.textContent;
+    ta.addEventListener("input", () => { drafts.set(p.id, ta.value); if (redoWarn.delete(p.id)) { warn.textContent = ""; warn.hidden = true; } });
     if (locked) ta.disabled = true;
-    redo = h("div", { class: "redo" }, ta, btn("ไม่เอาสักแบบ — คิดใหม่", () => {
+    redo = h("div", { class: "redobox" }, h("div", { class: "redo" }, ta, btn("ไม่เอาสักแบบ — คิดใหม่", () => {
       const note = ta.value.trim();
-      if (!note) { failures.set(p.id, "เขียนก่อนว่าอยากได้แบบไหน"); renderProposals(); return; }
+      if (!note) { redoWarn.set(p.id, "เขียนก่อนว่าอยากได้แบบไหน"); renderProposals(); return; }
+      redoWarn.delete(p.id);
       answer(p, { kind: "redo", note });
-    }));
+    })), warn);
   }
+  const prev = p.previous;
+  const prevPins = prev && Array.isArray(prev.pins) ? prev.pins : [];
+  const prevEl = prev && (prev.note || prevPins.length) ? h("div", { class: "prev" }, h("b", { text: "คุณขอไว้รอบก่อน" }),
+    prev.note ? h("p", { text: prev.note }) : null,
+    prevPins.length ? h("ol", {}, ...prevPins.map((x) => h("li", { text: `"${x.text}"` + (x.note ? ` — ${x.note}` : "") }))) : null) : null;
+  const chg = Array.isArray(p.changes) && p.changes.length ? h("div", { class: "chg" }, h("b", { text: "ที่แก้ไป" }), h("ul", {}, ...p.changes.map((t) => h("li", { text: t })))) : null;
   return h("section", { class: "prop", "data-proposal": p.id },
     h("h2", { text: p.question }), h("p", { class: "from", text: `จาก ${p.from}` + (p.item ? ` · ${p.item}` : "") }),
-    h("div", { class: "opts" }, ...boxes), redo, state);
+    p.round > 1 ? h("p", { class: "round", text: `รอบที่ ${p.round}` }) : null, prevEl, chg,
+    h("div", { class: "opts" }, ...boxes), showHidden, redo, state);
+}
+
+/** One line per recently answered proposal; a line with a chosen version can be looked at again (read-only). */
+function answeredEl(a) {
+  const c = a.chosen;
+  const title = (c && c.title) || a.item || a.question;
+  const kind = a.answer && a.answer.kind;
+  const text = kind === "approve" ? `✓ อนุมัติแล้ว — ${title}`
+    : kind === "pick" ? `✓ เลือก ${title}`
+    : kind === "redo" ? "↻ ขอแบบใหม่"
+    : `✎ ขอแก้ — ${title}`;
+  if (!c) return h("div", { class: "ans", "data-answered": a.id, text });
+  const b = h("button", { type: "button", class: "ans", "data-answered": a.id, text, title: "ดูอีกครั้ง" });
+  b.addEventListener("click", () => {
+    openOption({ id: a.id, item: a.item, question: a.question, base: a.base, path: a.path, options: [c], answered: true }, { id: c.id, title: c.title, commit: c.commit }, false);
+  });
+  return b;
 }
 
 /** The strip above the title; rebuilt only when the list (or what we know about it) changes. */
 function renderProposals() {
   const strip = $("proposals");
-  strip.hidden = !proposals.length;
+  const recent = answered.filter((a) => a && typeof a.answeredTs === "number" && Date.now() - a.answeredTs < ANSWERED_MS);
+  strip.hidden = !proposals.length && !recent.length;
   $("propList").replaceChildren(...proposals.map(proposalEl));
+  $("ansList").replaceChildren(...recent.map(answeredEl));
   syncPins();
 }
 
 async function pollProposals() {
   // Only an ok answer (or 404 = none) replaces the list; a failed poll must not wipe sent / drafts / the open preview.
   let list;
+  let newAnswered = [];
   try {
     const res = await fetch(withToken("/board/proposals.json"), { cache: "no-store" });
     if (res.ok) {
       const data = await res.json();
       if (!data || !Array.isArray(data.proposals)) return;
       list = data.proposals;
+      if (Array.isArray(data.answered)) newAnswered = data.answered;
     } else if (res.status === 404) list = [];
     else return;
   } catch { return; /* the board poll reports the harness being away */ }
-  const text = JSON.stringify(list);
+  const text = JSON.stringify({ list, newAnswered });
   if (text === lastProposals) return;
   lastProposals = text;
   proposals = list;
-  for (const id of [...sentIds, ...failures.keys(), ...drafts.keys()]) if (!list.some((p) => p.id === id)) { sentIds.delete(id); failures.delete(id); drafts.delete(id); }
+  answered = newAnswered;
+  for (const id of [...sentIds, ...failures.keys(), ...drafts.keys(), ...redoWarn.keys()]) if (!list.some((p) => p.id === id)) { sentIds.delete(id); failures.delete(id); drafts.delete(id); redoWarn.delete(id); }
   waiting.clear();
   for (const p of list) { const k = normalizeItem(p.item); if (k) waiting.set(k, p.id); }
-  if (pv && !list.some((p) => p.id === pv.pid)) closePv();
+  if (pv && !list.some((p) => p.id === pv.pid) && !(pv.answered && newAnswered.some((a) => a.id === pv.pid))) closePv();
   renderProposals();
   if (board) render();
 }
