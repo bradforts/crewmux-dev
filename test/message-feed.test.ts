@@ -57,6 +57,21 @@ describe("MessageFeed", () => {
     expect(page.more).toBe(true);
   });
 
+  it("shows a proposal's item and option titles after the question", () => {
+    const { feed } = make();
+    const e = msg("coder", "which sign-up?");
+    e.envelope.to = "user";
+    e.envelope.type = "question";
+    e.envelope.proposal = { item: "Sign-up page", base: "b", path: "/", options: [{ id: "a", title: "Short", pros: [], cons: [], commit: "c1" }, { id: "b", title: "Long", pros: [], cons: [], commit: "c2" }] };
+    const noItem = msg("coder", "again?");
+    noItem.envelope.proposal = { base: "b", path: "/", options: [{ id: "a", title: "Only", pros: [], cons: [], commit: "c3" }] };
+    feed.add(e);
+    feed.add(noItem);
+    const [first, second] = feed.read("coordinator", 10).messages;
+    expect(first!.content).toBe("which sign-up? [proposal: Sign-up page; a) Short, b) Long]");
+    expect(second!.content).toBe("again? [proposal: -; a) Only]");
+  });
+
   it("clips long content", () => {
     const { feed } = make();
     feed.add(msg("dev", "a".repeat(5000)));

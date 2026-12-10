@@ -1,5 +1,5 @@
 import type { MessageAccess, MessagePage, MessageView } from "../bridge/tools.js";
-import type { ArtifactRef, HarnessEvent } from "../protocol/index.js";
+import type { AgentEnvelope, ArtifactRef, HarnessEvent } from "../protocol/index.js";
 import type { Unread, WatchScheduler } from "./watch.js";
 
 /** Longest message body handed out by read_messages; the rest is cut so one page stays readable. */
@@ -48,7 +48,7 @@ export class MessageFeed implements MessageAccess {
         from: m.from,
         to: m.to,
         type: m.type,
-        content: m.content.length > MAX_CONTENT ? m.content.slice(0, MAX_CONTENT) + CLIPPED : m.content,
+        content: (m.content.length > MAX_CONTENT ? m.content.slice(0, MAX_CONTENT) + CLIPPED : m.content) + (m.proposal ? proposalNote(m.proposal) : ""),
         ...(m.replyTo ? { replyTo: m.replyTo } : {}),
         ...(m.verdict ? { verdict: m.verdict } : {}),
       },
@@ -94,4 +94,9 @@ export class MessageFeed implements MessageAccess {
     }
     return out;
   }
+}
+
+/** What a coordinator needs to mark the right plan item: the item and the option titles. */
+function proposalNote(p: NonNullable<AgentEnvelope["proposal"]>): string {
+  return ` [proposal: ${p.item ?? "-"}; ${p.options.map((o) => `${o.id}) ${o.title}`).join(", ")}]`;
 }
