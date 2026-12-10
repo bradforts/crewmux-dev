@@ -36,6 +36,10 @@ body{margin:0;color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI"
 .wrap{max-width:1480px;margin:0 auto;padding:20px 16px 60px}
 h1{font-size:1.45rem;margin:0 0 4px;overflow-wrap:anywhere}
 .sub{color:var(--muted);margin:0 0 14px;font-size:.9rem;overflow-wrap:anywhere}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 14px;border-bottom:1px solid var(--line)}
+.tabs a{padding:7px 14px;font-size:.88rem;font-weight:600;color:var(--muted);text-decoration:none;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs a:hover{color:var(--ink)}
+.tabs a[aria-current=page]{color:var(--ink);border-bottom-color:var(--active)}
 .meta{color:var(--muted);font-size:.8rem;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:0 0 10px}
 .live{display:inline-flex;align-items:center;gap:6px}
 .live i{width:8px;height:8px;border-radius:50%;background:var(--done);display:inline-block}
@@ -148,6 +152,7 @@ svg.edges.labels{z-index:2}
 </head>
 <body>
 <div class="wrap">
+  <nav class="tabs" id="tabs" aria-label="boards" hidden></nav>
   <h1 id="title">Loading board…</h1>
   <p class="sub" id="subtitle"></p>
   <div class="meta"><span class="live" id="live"><i></i><span id="liveText">connecting</span></span><span id="updated"></span><a id="allBoards" href="#" style="color:inherit">all boards</a></div>
@@ -589,7 +594,34 @@ function renderList(boards) {
   }) : [h("p", { class: "empty", text: "no boards yet — agents write them with update_board; plan.md becomes the plan board" })]));
 }
 
+/** Boards read most come first; the rest by name. */
+const TAB_ORDER = ["team", "progress", "plan", "summary"];
+let lastTabs;
+function renderTabs(boards) {
+  const rank = (n) => { const i = TAB_ORDER.indexOf(n); return i < 0 ? TAB_ORDER.length : i; };
+  const names = boards.map((b) => b.name).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  const key = names.join(",");
+  if (key === lastTabs) return;
+  lastTabs = key;
+  const current = decodeURIComponent(boardPath.slice("/board/".length));
+  $("tabs").replaceChildren(...names.map((n) => {
+    const a = h("a", { text: n.charAt(0).toUpperCase() + n.slice(1) });
+    a.href = withToken("/board/" + encodeURIComponent(n));
+    if (n === current) a.setAttribute("aria-current", "page");
+    return a;
+  }));
+  $("tabs").hidden = names.length === 0;
+}
+
+async function pollTabs() {
+  try {
+    const res = await fetch(withToken("/board.json"), { cache: "no-store" });
+    if (res.ok) renderTabs((await res.json()).boards || []);
+  } catch { /* the board poll reports the harness being away */ }
+}
+
 async function poll() {
+  if (!listMode) pollTabs();
   const path = listMode ? "/board.json" : location.pathname.replace(/\/+$/, "") + ".json";
   try {
     const res = await fetch(withToken(path), { cache: "no-store" });

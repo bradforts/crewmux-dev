@@ -303,3 +303,39 @@ describe("board page: live previews", () => {
     expect(doc2.querySelector('#panel .pane[data-side="after"]')!.textContent).toContain("not built yet");
   });
 });
+
+describe("board page: tabs", () => {
+  const list = [
+    { name: "review-1", title: "Review", kind: "review", source: "agent", updatedAt: 3 },
+    { name: "plan", title: "Plan", kind: "plan", source: "file", updatedAt: 2 },
+    { name: "team", title: "Team", source: "generated", updatedAt: 9 },
+    { name: "progress", title: "Progress — web-cloner-mcp", kind: "plan", source: "agent", updatedAt: 1 },
+  ];
+
+  it("every board shows one tab per board: team, progress, plan, summary first; the open one is marked", async () => {
+    let boards = list;
+    const { doc, advance } = await load(template, "http://127.0.0.1:4000/board/progress?t=x", (url) => {
+      if (url.startsWith("/board/progress.json")) return new Response(JSON.stringify(checklist()));
+      if (url.startsWith("/board.json")) return new Response(JSON.stringify({ boards }));
+      return new Response("{}", { status: 404 });
+    });
+    const tabs = [...doc.querySelectorAll("#tabs a")];
+    expect(tabs.map((a) => a.textContent)).toEqual(["Team", "Progress", "Plan", "Review-1"]);
+    expect(tabs.map((a) => a.getAttribute("href"))).toEqual(["/board/team?t=x", "/board/progress?t=x", "/board/plan?t=x", "/board/review-1?t=x"]);
+    expect(tabs.filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent)).toEqual(["Progress"]);
+    expect(doc.querySelector("#tree")).not.toBeNull(); // the checklist itself still renders
+
+    // a board written later shows up without reloading
+    boards = [...list, { name: "summary", title: "Summary", kind: "custom", source: "agent", updatedAt: 4 }];
+    await advance(2500);
+    expect(texts(doc, "#tabs a")).toEqual(["Team", "Progress", "Plan", "Summary", "Review-1"]);
+  });
+
+  it("no tabs in a snapshot or when the list cannot be read", async () => {
+    const { doc } = await load(snapshotHtml(template, checklist(), 1), "http://localhost/progress.html");
+    expect(doc.querySelector("#tabs")!.hasAttribute("hidden")).toBe(true);
+    const { doc: doc2 } = await load(template, "http://127.0.0.1:4000/board/progress?t=x", (url) =>
+      url.startsWith("/board/progress.json") ? new Response(JSON.stringify(checklist())) : new Response("{}", { status: 404 }));
+    expect(doc2.querySelector("#tabs")!.hasAttribute("hidden")).toBe(true);
+  });
+});
