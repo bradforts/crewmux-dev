@@ -1,5 +1,5 @@
-import { type ChildProcess, execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,7 +15,7 @@ const commit = (repo: string, msg: string) => {
   return git(repo, "rev-parse", "HEAD");
 };
 
-/** A repo with two commits whose marker.txt differ; .crewmux/state is ignored like in real projects. */
+/** A repo with four commits whose marker.txt differ; .crewmux/state is ignored like in real projects. */
 function makeRepo() {
   const root = mkdtempSync(join(tmpdir(), "crewmux-preview-"));
   git(root, "init", "-q", "-b", "main");
@@ -25,25 +25,46 @@ function makeRepo() {
   const one = commit(root, "one");
   writeFileSync(join(root, "marker.txt"), "two\n");
   const two = commit(root, "two");
-  return { root, agentDir: join(root, ".crewmux"), one, two };
+  writeFileSync(join(root, "marker.txt"), "three\n");
+  const three = commit(root, "three");
+  writeFileSync(join(root, "marker.txt"), "four\n");
+  const four = commit(root, "four");
+  return { root, agentDir: join(root, ".crewmux"), one, two, three, four };
 }
 
 const managers: PreviewManager[] = [];
-function manager(root: string, agentDir: string, preview: Record<string, unknown>, onEvent?: (e: PreviewEvent) => void) {
-  const m = new PreviewManager({ root, agentDir, config: PreviewConfig.parse(preview), onEvent });
+function manager(
+  root: string, agentDir: string, preview: Record<string, unknown>, onEvent?: (e: PreviewEvent) => void, now?: () => number,
+) {
+  const m = new PreviewManager({ root, agentDir, config: PreviewConfig.parse(preview), onEvent, now });
   managers.push(m);
   return m;
 }
 
-// Test-local cleanup until Task 4 adds stopAll: kill every child process group the manager knows.
-afterEach(() => {
-  for (const m of managers.splice(0)) {
-    const entries = (m as unknown as { entries: Map<string, { child?: ChildProcess }> }).entries;
-    for (const e of entries.values()) {
-      if (e.child?.pid) try { process.kill(-e.child.pid, "SIGKILL"); } catch { /* already gone */ }
-    }
-  }
+afterEach(async () => {
+  for (const m of managers.splice(0)) await m.stopAll(); // one at a time: some tests share a repo
 });
+
+/** A clock the test moves by hand. */
+const clock = () => {
+  let t = 1_000_000;
+  return { now: () => t, advance: (ms: number) => void (t += ms) };
+};
+const MIN = 60_000;
+
+const refuses = (port: number) => fetch(`http://127.0.0.1:${port}/`).then(() => false, () => true);
+/** Pids of processes whose command line contains `needle`. */
+const procs = (needle: string) => {
+  try {
+    return execFileSync("pgrep", ["-f", needle], { encoding: "utf8" }).trim().split("\n").filter(Boolean);
+  } catch {
+    return []; // pgrep exits 1 when nothing matches
+  }
+};
+const worktreeDirs = (agentDir: string) => {
+  const dir = join(agentDir, "state", "previews");
+  return existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name) : [];
+};
 
 const get = async (port: number, path = "/") => (await fetch(`http://127.0.0.1:${port}${path}`)).text();
 const waitFor = async (cond: () => boolean, ms: number) => {
@@ -186,5 +207,130 @@ describe("PreviewManager", () => {
     const wtTwo = join(agentDir, "state", "previews", two.slice(0, 12));
     expect(lstatSync(join(wtTwo, "node_modules")).isSymbolicLink()).toBe(true);
     expect(existsSync(join(wtTwo, "missing-dir"))).toBe(false);
+  }, 30_000);
+
+  it("sweep stops previews nobody looked at for idleMinutes; a heartbeat keeps one alive", async () => {
+    const { root, agentDir, one, two } = makeRepo();
+    const c = clock();
+    const events: PreviewEvent[] = [];
+    const m = manager(root, agentDir, { command: `node ${FIXTURE}`, idleMinutes: 10 }, (e) => events.push(e), c.now);
+    m.start(one);
+    m.start(two);
+    const [, b] = await Promise.all([m.whenSettled(one), m.whenSettled(two)]);
+    expect(b.state).toBe("ready");
+    c.advance(9 * MIN);
+    m.touch(one);
+    c.advance(2 * MIN);
+    await m.sweep();
+    expect(events).toContainEqual({ type: "preview.stopped", sha: two, reason: "idle" });
+    expect(events.some((e) => e.type === "preview.stopped" && e.sha === one)).toBe(false);
+    expect(await refuses(b.port!)).toBe(true);
+    expect(m.status(two)).toBeUndefined();
+    expect(m.status(one)?.state).toBe("ready");
+  }, 30_000);
+
+  it("maxRunning: least recently viewed idle program makes room; all in use → failed", async () => {
+    const { root, agentDir, one, two, three, four } = makeRepo();
+    const c = clock();
+    const events: PreviewEvent[] = [];
+    const m = manager(root, agentDir, { command: `node ${FIXTURE}`, maxRunning: 2 }, (e) => events.push(e), c.now);
+    m.start(one);
+    m.start(two);
+    const [a] = await Promise.all([m.whenSettled(one), m.whenSettled(two)]);
+    c.advance(2 * MIN);
+    m.touch(two);
+    m.start(three);
+    const s3 = await m.whenSettled(three);
+    expect(s3.state, s3.log).toBe("ready");
+    expect(events).toContainEqual({ type: "preview.stopped", sha: one, reason: "full" });
+    expect(m.status(one)).toBeUndefined();
+    expect(await get(s3.port!)).toBe("app three");
+
+    m.touch(two);
+    m.touch(three);
+    m.start(four);
+    const s4 = await m.whenSettled(four);
+    expect(s4.state).toBe("failed");
+    expect(s4.log).toContain("too many previews open");
+    expect(m.status(two)?.state).toBe("ready");
+    expect(m.status(three)?.state).toBe("ready");
+    for (let i = 0; i < 40 && !(await refuses(a.port!)); i++) await new Promise((r) => setTimeout(r, 50));
+    expect(await refuses(a.port!)).toBe(true);
+  }, 30_000);
+
+  it("stopAll stops everything and removes the worktrees", async () => {
+    const { root, agentDir, one, two } = makeRepo();
+    const events: PreviewEvent[] = [];
+    const m = manager(root, agentDir, { command: `node ${FIXTURE}` }, (e) => events.push(e));
+    m.start(one);
+    m.start(two);
+    const ports = (await Promise.all([m.whenSettled(one), m.whenSettled(two)])).map((s) => s.port!);
+    expect(worktreeDirs(agentDir)).toHaveLength(2);
+    await m.stopAll();
+    for (const p of ports) expect(await refuses(p)).toBe(true);
+    expect(worktreeDirs(agentDir)).toEqual([]);
+    expect(git(root, "worktree", "list").split("\n")).toHaveLength(1);
+    expect(events.filter((e) => e.type === "preview.stopped" && e.reason === "down")).toHaveLength(2);
+    expect(m.status(one)).toBeUndefined();
+  }, 30_000);
+
+  it("prune removes previews of shas no board references", async () => {
+    const { root, agentDir, one, two } = makeRepo();
+    const m = manager(root, agentDir, { command: `node ${FIXTURE}` });
+    m.start(one);
+    m.start(two);
+    const [a, b] = await Promise.all([m.whenSettled(one), m.whenSettled(two)]);
+    await m.prune(new Set([one]));
+    const previews = join(agentDir, "state", "previews");
+    expect(existsSync(join(previews, two.slice(0, 12)))).toBe(false);
+    expect(existsSync(join(previews, `${two.slice(0, 12)}.log`))).toBe(false);
+    expect(m.status(two)).toBeUndefined();
+    expect(await refuses(b.port!)).toBe(true);
+    expect(m.status(one)?.state).toBe("ready");
+    expect(await get(a.port!)).toBe("app one");
+    expect(existsSync(join(previews, one.slice(0, 12)))).toBe(true);
+    expect(git(root, "worktree", "list").split("\n")).toHaveLength(2);
+  }, 30_000);
+
+  it("a failed or stopped setup leaves none of its child processes behind", async () => {
+    const { root, agentDir, one, two } = makeRepo();
+    const tag = `sleep ${3000 + Math.floor(Math.random() * 5000)}.25`; // a command line nothing else has
+    const failing = manager(root, agentDir, { command: `node ${FIXTURE}`, setup: `${tag} >/dev/null 2>&1 & exit 3` });
+    failing.start(one);
+    const s = await failing.whenSettled(one);
+    expect(s.state).toBe("failed");
+    expect(s.log).toMatch(/setup failed/);
+    await waitFor(() => procs(tag).length === 0, 5_000);
+
+    const slow = manager(root, agentDir, { command: `node ${FIXTURE}`, setup: `${tag} & wait` });
+    slow.start(two);
+    await waitFor(() => procs(tag).length > 0, 10_000);
+    await slow.stopAll();
+    expect(procs(tag)).toEqual([]);
+  }, 30_000);
+
+  it("the service's process group is killed when it exits early, and by stopAll", async () => {
+    const { root, agentDir, one, two } = makeRepo();
+    const tag = `sleep ${3000 + Math.floor(Math.random() * 5000)}.5`;
+    const early = manager(root, agentDir, {
+      command: `node ${FIXTURE}`, service: { command: `${tag} >/dev/null 2>&1 & exit 1` },
+    });
+    early.start(one);
+    const s = await early.whenSettled(one);
+    expect(s.state).toBe("failed");
+    expect(s.log).toMatch(/service exited/);
+    await waitFor(() => procs(tag).length === 0, 5_000);
+
+    const m = manager(root, agentDir, {
+      command: `node ${FIXTURE}`, env: { SVC: "{servicePort}" },
+      service: { command: `PORT={servicePort} node ${FIXTURE}` },
+    });
+    m.start(two);
+    const ready = await m.whenSettled(two);
+    expect(ready.state, ready.log).toBe("ready");
+    const svcPort = Number((JSON.parse(await get(ready.port!, "/env")) as Record<string, string>).SVC);
+    expect(await refuses(svcPort)).toBe(false);
+    await m.stopAll();
+    expect(await refuses(svcPort)).toBe(true);
   }, 30_000);
 });

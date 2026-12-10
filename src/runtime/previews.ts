@@ -1,16 +1,18 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { dirname, join } from "node:path";
-import { execa } from "execa";
 import type { PreviewAccess, PreviewState, PreviewStatus } from "../bridge/tools.js";
 import type { PreviewConfig } from "../config/schema.js";
 import { git } from "../workspace/git.js";
 
 export type PreviewEvent =
   | { type: "preview.started"; sha: string; port: number }
-  | { type: "preview.stopped"; sha: string; reason: "idle" | "full" | "down" }
+  | { type: "preview.stopped"; sha: string; reason: StopReason }
   | { type: "preview.failed"; sha: string; detail: string };
+
+/** idle: no heartbeat for idleMinutes; full: made room for another; down: stopAll; pruned: no board references the sha. */
+export type StopReason = "idle" | "full" | "down" | "pruned";
 
 export interface PreviewManagerOptions {
   root: string; // project root (parent of .crewmux)
@@ -20,7 +22,7 @@ export interface PreviewManagerOptions {
   onEvent?: (e: PreviewEvent) => void;
 }
 
-/** Bookkeeping for one sha. Task 4 (idle/full eviction, prune) reads `lastTouched`, `child`, `worktree`. */
+/** Bookkeeping for one start attempt of one sha. */
 interface Entry {
   sha: string;
   sha12: string;
@@ -29,6 +31,8 @@ interface Entry {
   log?: string;
   framable?: boolean;
   child?: ChildProcess;
+  /** The `setup` shell while it runs (its own process group). */
+  setup?: ChildProcess;
   worktree: string;
   logFile: string;
   lastTouched: number;
@@ -43,6 +47,12 @@ const SERVICE_TIMEOUT_MS = 90_000;
 const SETUP_TIMEOUT_MS = 10 * 60_000;
 const POLL_MS = 200;
 const KILL_GRACE_MS = 3_000;
+const GROUP_POLL_MS = 50;
+/** Touched within three heartbeats (30 s each): a board tab has this preview open. */
+const IN_USE_MS = 90_000;
+const FULL_LOG = "too many previews open — close a tab or raise preview.maxRunning";
+/** Names under the previews dir that belong to one sha: its worktree, log and setup marker. */
+const SHA_FILE = /^([0-9a-f]{12})(\.log|\.setup-done)?$/;
 const LOG_TAIL_LINES = 40;
 
 /**
@@ -57,6 +67,8 @@ export class PreviewManager implements PreviewAccess {
   private gitQueue: Promise<unknown> = Promise.resolve();
   private service?: Promise<number>;
   private serviceChild?: ChildProcess;
+  /** Bumped by stopAll, so a service start already under way does not spawn afterwards. */
+  private epoch = 0;
 
   constructor(private readonly opts: PreviewManagerOptions) {
     this.dir = join(opts.agentDir, "state", "previews");
@@ -77,7 +89,12 @@ export class PreviewManager implements PreviewAccess {
       sha, sha12, state: "starting", settled, settle, lastTouched: this.now(),
       worktree: join(this.dir, sha12), logFile: join(this.dir, `${sha12}.log`),
     };
+    const room = this.makeRoom();
     this.entries.set(sha, entry);
+    if (!room) {
+      this.fail(entry, FULL_LOG, false);
+      return snapshot(entry);
+    }
     this.run(entry).catch((err: unknown) => this.fail(entry, err instanceof Error ? err.message : String(err)));
     return snapshot(entry);
   }
@@ -99,13 +116,90 @@ export class PreviewManager implements PreviewAccess {
     return e.state === "starting" ? e.settled : Promise.resolve(snapshot(e));
   }
 
+  /** Stop every program with no start or touch for idleMinutes. Called every 30 s by the harness. */
+  async sweep(): Promise<void> {
+    const idleMs = this.opts.config.idleMinutes * 60_000;
+    const now = this.now();
+    const idle = [...this.entries.values()].filter((e) => running(e) && now - e.lastTouched >= idleMs);
+    await Promise.all(idle.map((e) => this.stop(e, "idle")));
+  }
+
+  /** Stop every sha not in `referenced` and delete its worktree, log and setup marker. */
+  async prune(referenced: Set<string>): Promise<void> {
+    const gone = [...this.entries.values()].filter((e) => !referenced.has(e.sha));
+    await Promise.all(gone.map((e) => this.stop(e, "pruned"))); // failed entries are forgotten too
+    const keep = new Set([...referenced].map((sha) => sha.slice(0, 12)));
+    await this.removeFiles((sha12) => !keep.has(sha12), true);
+  }
+
+  /** Stop all programs and the service, remove every preview worktree, then `git worktree prune`. */
+  async stopAll(): Promise<void> {
+    this.epoch++;
+    const service = this.serviceChild;
+    this.serviceChild = undefined;
+    this.service = undefined;
+    const all = [...this.entries.values()];
+    this.entries.clear();
+    await Promise.all([...all.map((e) => this.stop(e, "down")), killGroup(service?.pid)]);
+    await this.removeFiles(() => true, false);
+  }
+
+  /**
+   * Stop the least recently touched programs that are not in use until one more fits under
+   * maxRunning. False (nothing stopped) when there are not enough of them.
+   */
+  private makeRoom(): boolean {
+    const live = [...this.entries.values()].filter(running);
+    const excess = live.length - this.opts.config.maxRunning + 1;
+    if (excess <= 0) return true;
+    const now = this.now();
+    const idle = live.filter((e) => now - e.lastTouched >= IN_USE_MS).sort((a, b) => a.lastTouched - b.lastTouched);
+    if (idle.length < excess) return false;
+    for (const e of idle.slice(0, excess)) void this.stop(e, "full");
+    return true;
+  }
+
+  /** Forget one attempt and kill its process group (or its setup's); resolves once they are gone. */
+  private async stop(e: Entry, reason: StopReason): Promise<void> {
+    if (this.entries.get(e.sha) === e) this.entries.delete(e.sha);
+    const { child, setup } = e;
+    e.child = undefined; // the exit listener ignores a child that is no longer the entry's
+    e.setup = undefined;
+    if (running(e)) {
+      e.state = "failed"; // only callers still holding whenSettled() see this; status() is undefined now
+      e.log = `stopped (${reason})`;
+      this.opts.onEvent?.({ type: "preview.stopped", sha: e.sha, reason });
+      e.settle(snapshot(e));
+    }
+    await Promise.all([killGroup(child?.pid), killGroup(setup?.pid)]);
+  }
+
+  /**
+   * Delete worktrees (and, with `logs`, logs) under the previews dir whose sha12 `match`es,
+   * except those of a live entry, then `git worktree prune`. Setup markers go with their worktree.
+   */
+  private removeFiles(match: (sha12: string) => boolean, logs: boolean): Promise<void> {
+    return this.serialGit(async () => {
+      const live = new Set([...this.entries.values()].map((e) => e.sha12));
+      const names = existsSync(this.dir) ? readdirSync(this.dir) : [];
+      for (const name of names) {
+        const m = SHA_FILE.exec(name);
+        if (!m || live.has(m[1]!) || !match(m[1]!) || (m[2] === ".log" && !logs)) continue;
+        rmSync(join(this.dir, name), { recursive: true, force: true });
+      }
+      await git(this.opts.root, "worktree", "prune");
+    });
+  }
+
   // ---- start sequence (spec §3; the order is fixed) ----
 
   private async run(e: Entry): Promise<void> {
     const { config } = this.opts;
     mkdirSync(this.dir, { recursive: true });
     writeFileSync(e.logFile, ""); // one log per start attempt: setup output, then the program
-    await this.serialGit(() => this.ensureWorktree(e));
+    await this.serialGit(async () => {
+      if (this.current(e)) await this.ensureWorktree(e);
+    });
     if (!this.current(e)) return;
 
     if (config.setup) await this.runSetup(e, config.setup);
@@ -116,6 +210,7 @@ export class PreviewManager implements PreviewAccess {
     if (!this.current(e)) return;
 
     const port = await freePort();
+    if (!this.current(e)) return;
     const vars: Record<string, string> = { port: String(port), sha: e.sha12 };
     if (servicePort !== undefined) vars.servicePort = String(servicePort);
     e.port = port;
@@ -133,7 +228,7 @@ export class PreviewManager implements PreviewAccess {
     child.on("error", (err) => this.fail(e, `could not start: ${err.message}`));
     child.on("exit", (code, signal) => {
       if (e.child !== child) return;
-      killGroup(child); // the leader is gone; anything it left in its group goes too
+      void killGroup(child.pid); // the leader is gone; anything it left in its group goes too
       e.child = undefined;
       if (e.state !== "failed") this.fail(e, `program exited (${signal ?? `code ${code}`})`);
     });
@@ -178,19 +273,41 @@ export class PreviewManager implements PreviewAccess {
     await git(root, "worktree", "add", "--detach", e.worktree, e.sha);
   }
 
-  /** `setup` runs once per worktree; a marker next to it (not inside, to keep the tree clean) records success. */
+  /**
+   * `setup` runs once per worktree; a marker next to it (not inside, to keep the tree clean) records
+   * success. It runs in its own process group, killed once the shell exits (or times out), so
+   * nothing it started outlives it.
+   */
   private async runSetup(e: Entry, setup: string): Promise<void> {
     const marker = join(this.dir, `${e.sha12}.setup-done`);
     if (existsSync(marker)) return;
-    const log = { file: e.logFile, append: true } as const;
+    const fd = openSync(e.logFile, "a");
+    let child: ChildProcess;
     try {
-      await execa("sh", ["-c", setup], {
-        cwd: e.worktree, env: this.cleanEnv({ sha: e.sha12 }), extendEnv: false, timeout: SETUP_TIMEOUT_MS,
-        stdin: "ignore", stdout: log, stderr: log,
+      child = spawn("sh", ["-c", setup], {
+        cwd: e.worktree, env: this.cleanEnv({ sha: e.sha12 }), detached: true, stdio: ["ignore", fd, fd],
       });
-    } catch (err) {
-      throw new Error(`setup failed: ${(err as { shortMessage?: string }).shortMessage ?? String(err)}`);
+    } finally {
+      closeSync(fd);
     }
+    e.setup = child;
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      void killGroup(child.pid);
+    }, SETUP_TIMEOUT_MS);
+    const end = await new Promise<Error | { code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+      child.once("error", resolve);
+      child.once("exit", (code, signal) => resolve({ code, signal }));
+    });
+    clearTimeout(timer);
+    if (e.setup === child) {
+      e.setup = undefined;
+      await killGroup(child.pid); // whatever it left running (stop() already did this when it took the child)
+    }
+    if (end instanceof Error) throw new Error(`setup failed: ${end.message}`);
+    if (timedOut) throw new Error(`setup failed: not done within ${SETUP_TIMEOUT_MS / 1000} s`);
+    if (end.code !== 0) throw new Error(`setup failed: ${end.signal ?? `exit code ${end.code}`}`);
     writeFileSync(marker, "");
   }
 
@@ -215,7 +332,9 @@ export class PreviewManager implements PreviewAccess {
 
   private async startService(): Promise<number> {
     const svc = this.opts.config.service!;
+    const epoch = this.epoch;
     const port = await freePort();
+    if (epoch !== this.epoch) throw new Error("previews are stopping");
     const vars = { servicePort: String(port) };
     const logFile = join(this.dir, "service.log");
     const fd = openSync(logFile, "w");
@@ -232,6 +351,7 @@ export class PreviewManager implements PreviewAccess {
     child.on("error", () => (exited = true));
     child.on("exit", () => {
       exited = true;
+      void killGroup(child.pid); // the leader is gone; anything it left in its group goes too
       if (this.serviceChild === child) {
         this.serviceChild = undefined;
         this.service = undefined;
@@ -241,7 +361,7 @@ export class PreviewManager implements PreviewAccess {
     while (!(await tcpAccepts(port))) {
       if (exited) throw new Error(`preview service exited:\n${tail(logFile)}`);
       if (Date.now() > deadline) {
-        killGroup(child);
+        await killGroup(child.pid);
         throw new Error(`preview service not accepting on port ${port} within ${SERVICE_TIMEOUT_MS / 1000} s`);
       }
       await sleep(POLL_MS);
@@ -258,19 +378,23 @@ export class PreviewManager implements PreviewAccess {
     return env;
   }
 
-  private fail(e: Entry, detail: string): void {
+  /** `withLog`: prefix the detail with the attempt's log tail (false when the attempt never ran). */
+  private fail(e: Entry, detail: string, withLog = true): void {
     if (e.state === "failed") return;
     e.state = "failed";
-    const logTail = existsSync(e.logFile) ? tail(e.logFile) : "";
+    const logTail = withLog && existsSync(e.logFile) ? tail(e.logFile) : "";
     e.log = logTail ? `${logTail}\n${detail}` : detail;
     if (e.child) {
-      killGroup(e.child);
+      void killGroup(e.child.pid);
       e.child = undefined;
     }
     this.opts.onEvent?.({ type: "preview.failed", sha: e.sha, detail });
     e.settle(snapshot(e));
   }
 }
+
+/** A program is running (or on its way) until it fails or is stopped. */
+const running = (e: Entry) => e.state === "starting" || e.state === "ready";
 
 const snapshot = (e: Entry): PreviewStatus => {
   const s: PreviewStatus = { state: e.state };
@@ -316,20 +440,30 @@ async function isWorktreeAt(dir: string, sha: string): Promise<boolean> {
   }
 }
 
-/** Kill the whole process group: SIGTERM, then SIGKILL after a grace period. */
-export function killGroup(child: ChildProcess): void {
-  const pid = child.pid;
-  if (pid === undefined) return;
-  try {
-    process.kill(-pid, "SIGTERM");
-  } catch {
-    return; // already gone
+/**
+ * Kill the process group led by `pid`: SIGTERM, then SIGKILL if it is still there after a grace
+ * period. Resolves once the group is gone. The group is polled, so the SIGKILL is never sent to a
+ * group id that was already released (and could have been reused by then).
+ */
+export async function killGroup(pid: number | undefined): Promise<void> {
+  if (pid === undefined || !signalGroup(pid, "SIGTERM")) return; // already gone
+  const killAt = Date.now() + KILL_GRACE_MS;
+  let killed = false;
+  while (signalGroup(pid, 0)) {
+    if (!killed && Date.now() >= killAt) killed = signalGroup(pid, "SIGKILL") || true;
+    else if (killed && Date.now() >= killAt + KILL_GRACE_MS) return; // stuck in the kernel; nothing more to do
+    await sleep(GROUP_POLL_MS);
   }
-  setTimeout(() => {
-    try {
-      process.kill(-pid, "SIGKILL");
-    } catch { /* exited in time */ }
-  }, KILL_GRACE_MS).unref();
+}
+
+/** Send a signal (0: just probe) to a process group. False when no such group (or not ours). */
+function signalGroup(pid: number, signal: NodeJS.Signals | 0): boolean {
+  try {
+    process.kill(-pid, signal);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function freePort(): Promise<number> {
