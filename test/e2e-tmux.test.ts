@@ -1,6 +1,6 @@
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -288,6 +288,19 @@ describe.skipIf(!hasTmux)("e2e: native CLIs in tmux, talking through the harness
     expect((await fetch(`${url.origin}/board/team.json`)).status).toBe(401);
     // the token file the sidebar reads is private to the user
     expect(statSync(join(root, ".crewmux/state/board-view.json")).mode & 0o777).toBe(0o600);
+  });
+
+  it("Ctrl-b B / crewmux board open progress once the coordinator has written it, team before that", async () => {
+    expect(harness.boardUrl()).toContain("/board/team?t=");
+    const file = join(root, ".crewmux/state/boards/progress.json");
+    mkdirSync(join(root, ".crewmux/state/boards"), { recursive: true });
+    writeFileSync(file, JSON.stringify({ name: "progress", title: "Progress", updatedAt: 1, updatedBy: "coordinator", columns: [{ id: "c1", title: "Build", cards: [{ id: "a", title: "A", status: "todo" }] }] }));
+    try {
+      expect(harness.boardUrl()).toContain("/board/progress?t=");
+      expect(harness.boardUrl("team")).toContain("/board/team?t=");
+    } finally {
+      rmSync(file);
+    }
   });
 
   it("plan board: generated from plan.md in the project, follows edits to the file live", { timeout: 15000 }, async () => {

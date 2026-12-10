@@ -337,7 +337,7 @@ describe("board page: tabs", () => {
     { name: "progress", title: "Progress — web-cloner-mcp", kind: "plan", source: "agent", updatedAt: 1 },
   ];
 
-  it("one tab per board, team and progress first; plan and summary are folded into progress; the open one is marked", async () => {
+  it("one tab per board, progress first; no team tab; plan and summary are folded into progress; the open one is marked", async () => {
     let boards = list;
     const { doc, advance } = await load(template, "http://127.0.0.1:4000/board/progress?t=x", (url) => {
       if (url.startsWith("/board/progress.json")) return new Response(JSON.stringify(checklist()));
@@ -345,15 +345,15 @@ describe("board page: tabs", () => {
       return new Response("{}", { status: 404 });
     });
     const tabs = [...doc.querySelectorAll("#tabs a")];
-    expect(tabs.map((a) => a.textContent)).toEqual(["Team", "Progress", "Review-1"]);
-    expect(tabs.map((a) => a.getAttribute("href"))).toEqual(["/board/team?t=x", "/board/progress?t=x", "/board/review-1?t=x"]);
+    expect(tabs.map((a) => a.textContent)).toEqual(["Progress", "Review-1"]);
+    expect(tabs.map((a) => a.getAttribute("href"))).toEqual(["/board/progress?t=x", "/board/review-1?t=x"]);
     expect(tabs.filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent)).toEqual(["Progress"]);
     expect(doc.querySelector("#tree")).not.toBeNull(); // the checklist itself still renders
 
     // a board written later shows up without reloading
     boards = [...list, { name: "summary", title: "Summary", kind: "custom", source: "agent", updatedAt: 4 }];
     await advance(2500);
-    expect(texts(doc, "#tabs a")).toEqual(["Team", "Progress", "Review-1"]);
+    expect(texts(doc, "#tabs a")).toEqual(["Progress", "Review-1"]);
   });
 
   it("plan stays a tab while there is no progress board, and while it is the open page", async () => {
@@ -361,10 +361,10 @@ describe("board page: tabs", () => {
     const plan = { ...checklist(), name: "plan" };
     const { doc } = await load(template, "http://127.0.0.1:4000/board/team?t=x", (url) =>
       url.startsWith("/board.json") ? new Response(JSON.stringify({ boards: withoutProgress })) : new Response("{}", { status: 404 }));
-    expect(texts(doc, "#tabs a")).toEqual(["Team", "Plan", "Review-1"]);
+    expect(texts(doc, "#tabs a")).toEqual(["Team", "Plan", "Review-1"]); // team is the open page
     const { doc: doc2 } = await load(template, "http://127.0.0.1:4000/board/plan?t=x", (url) =>
       url.startsWith("/board.json") ? new Response(JSON.stringify({ boards: list })) : new Response(JSON.stringify(plan)));
-    expect(texts(doc2, "#tabs a")).toEqual(["Team", "Progress", "Plan", "Review-1"]);
+    expect(texts(doc2, "#tabs a")).toEqual(["Progress", "Plan", "Review-1"]);
   });
 
   it("no tabs in a snapshot or when the list cannot be read", async () => {

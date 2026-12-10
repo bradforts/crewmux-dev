@@ -15,7 +15,7 @@ import { openDb, type Db } from "../persistence/sqlite.js";
 import { createWorktree } from "../workspace/worktree.js";
 import * as tmux from "../terminal/tmux.js";
 import { PANEL_COLUMNS } from "../terminal/chrome.js";
-import { BoardName, boardUrl, newId, TEAM_BOARD, USER, type AgentEnvelope, type AgentSessionInfo, type ArtifactRef, type Board, type HarnessEvent } from "../protocol/index.js";
+import { BoardName, boardUrl, newId, PROGRESS_BOARD, TEAM_BOARD, USER, type AgentEnvelope, type AgentSessionInfo, type ArtifactRef, type Board, type HarnessEvent } from "../protocol/index.js";
 import { formatDelivery, harnessPreamble } from "./prompt.js";
 import { findCodexSession, resolveResume } from "./resume.js";
 import { prepareVendor } from "./vendor-setup.js";
@@ -229,8 +229,9 @@ export class Harness {
     return this.launch(role, { fresh, reload: true });
   }
 
-  /** Board URL with the view token, for `crewmux board` / Ctrl-b B. */
-  boardUrl(name: string = TEAM_BOARD): string {
+  /** Board URL with the view token, for `crewmux board` / Ctrl-b B: by default `progress` once it exists, else `team`. */
+  boardUrl(name?: string): string {
+    name ??= this.boards.get(PROGRESS_BOARD) ? PROGRESS_BOARD : TEAM_BOARD;
     if (!BoardName.safeParse(name).success) throw new Error(`"${name}" is not a board name (lowercase letters, digits and "-")`);
     return boardUrl({ origin: this.mcp.origin, token: this.boardToken }, name);
   }

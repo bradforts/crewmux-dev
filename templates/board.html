@@ -623,7 +623,8 @@ function renderTabs(boards) {
   const rank = (n) => { const i = TAB_ORDER.indexOf(n); return i < 0 ? TAB_ORDER.length : i; };
   const current = decodeURIComponent(boardPath.slice("/board/".length));
   // progress carries the plan's items and the team's decisions: older plan/summary boards stop being tabs
-  const merged = boards.some((b) => b.name === "progress") ? ["plan", "summary"] : [];
+  // the team board (who runs, who messaged whom) stays one Ctrl-b B / URL away, not a tab
+  const merged = ["team", ...(boards.some((b) => b.name === "progress") ? ["plan", "summary"] : [])];
   const names = boards.map((b) => b.name).filter((n) => n === current || !merged.includes(n)).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
   const key = names.join(",");
   if (key === lastTabs) return;

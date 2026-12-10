@@ -30,7 +30,7 @@ const USAGE = `crewmux — run Claude Code, Codex and other agent CLIs side by s
   crewmux compact <role>|--all [--focus "…"]  compact conversations to save tokens  · tmux: Ctrl-b C
   crewmux restart <role> [--fresh]    reopen a role with its latest config             · tmux: Ctrl-b R
   crewmux status                      roles and whether they are running
-  crewmux board [name] [--no-open]    print the board URL (default: team) and open a browser · tmux: Ctrl-b B
+  crewmux board [name] [--no-open]    print the board URL (default: progress, else team) and open a browser · tmux: Ctrl-b B
   crewmux board export <name> [--out <file>]
                                          save a board as one self-contained HTML snapshot
                                          (default .crewmux/boards/<name>-<yyyymmdd-hhmm>.html)

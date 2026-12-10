@@ -78,7 +78,7 @@ crewmux down                              # stop everything (conversations resum
 | `Ctrl-b n` / `Ctrl-b X` | add / remove an agent |
 | `Ctrl-b m` | all messages (popup) |
 | `Ctrl-b a` | jump to the agent that asked you something |
-| `Ctrl-b B` | open the team board in the browser |
+| `Ctrl-b B` | open the progress board (or the team board before there is one) in the browser |
 | `Ctrl-b d` or `q` in the sidebar | leave; agents keep running |
 
 VS Code's terminal takes `Ctrl+B` for its sidebar — set `"terminal.integrated.sendKeybindingsToShell": true`.

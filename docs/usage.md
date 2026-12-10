@@ -54,7 +54,7 @@ Recommended:
 | `crewmux up --fresh` | start every role with a new conversation instead of resuming |
 | `crewmux down` | stop the session, every agent, and revoke all tokens |
 | `crewmux open <role>` / `close <role>` / `status` | add / remove / list agents while running (see "Add agents / roles") |
-| `crewmux board [name] [--no-open]` | print a board's URL (default `team`) and open it in a browser (see "Boards") |
+| `crewmux board [name] [--no-open]` | print a board's URL (default `progress` once the coordinator wrote it, else `team`) and open it in a browser (see "Boards") |
 | `crewmux board export <name> [--out <file>]` | save a board as one self-contained HTML file (snapshot) |
 | `crewmux init [--force]` | only create `.crewmux/`; `--force` overwrites template files |
 | `crewmux doctor` | check the config, tmux, and every agent binary the roles use |
@@ -84,7 +84,7 @@ Recommended:
 | `Ctrl-b X` (capital X) | remove this tab's agent (confirm with `y` in the top bar). Lower-case `Ctrl-b x` is tmux's own kill-pane |
 | `Ctrl-b C` (capital C) | compact this tab's agent — saves tokens on the following turns (confirm with `y`) |
 | `Ctrl-b R` (capital R) | restart this tab's agent — picks up config changes, continues the same conversation (confirm with `y`) |
-| `Ctrl-b B` (capital B) | open the `team` board in the browser; the URL also shows in the top bar (see "Boards") |
+| `Ctrl-b B` (capital B) | open the `progress` board (or `team` before there is one) in the browser; the URL also shows in the top bar (see "Boards") |
 | `Ctrl-b z` | zoom the selected pane (hides the sidebar) — again to restore |
 | `Ctrl-b d` | leave; agents keep running. Come back with `crewmux` |
 | `q` in the sidebar or the harness window | leave, like `Ctrl-b d` — works even when the terminal steals `Ctrl-b` |
