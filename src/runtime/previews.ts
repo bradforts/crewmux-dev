@@ -1,7 +1,9 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
-import { dirname, join } from "node:path";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, sep } from "node:path";
 import type { PreviewAccess, PreviewState, PreviewStatus } from "../bridge/tools.js";
 import type { PreviewConfig } from "../config/schema.js";
 import type { Board } from "../protocol/index.js";
@@ -29,9 +31,48 @@ export type PreviewEvent =
 /** idle: no heartbeat for idleMinutes; full: made room for another; down: stopAll; pruned: no board references the sha. */
 export type StopReason = "idle" | "full" | "down" | "pruned";
 
+/**
+ * Where a project's preview worktrees, logs and pid files live:
+ * `${XDG_CACHE_HOME:-~/.cache}/crewmux/previews/<project>-<12 hex of sha256(realpath root)>`.
+ * Outside the project, so test runners, tsc, file watchers and IDEs never pick them up.
+ */
+export function defaultPreviewDir(root: string, project: string): string {
+  const xdg = process.env.XDG_CACHE_HOME;
+  const cache = xdg && isAbsolute(xdg) ? xdg : join(homedir(), ".cache");
+  let real = root;
+  try {
+    real = realpathSync(root);
+  } catch {
+    // a root that does not exist (yet) still gets a stable name
+  }
+  return join(cache, "crewmux", "previews", `${project}-${createHash("sha256").update(real).digest("hex").slice(0, 12)}`);
+}
+
+/**
+ * A tracked file a preview must never read: `.env` or `.env.*` at any depth, except templates whose
+ * name ends in `.example` or `.sample`. Deleted from every preview worktree; `crewmux doctor` warns.
+ */
+export function isEnvFile(path: string): boolean {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return /^\.env(\..*)?$/.test(name) && !/\.(example|sample)$/.test(name);
+}
+
+/** The env files (isEnvFile) the project's git repository tracks; [] when it is not a repository. For `crewmux doctor`. */
+export function trackedEnvFiles(root: string): string[] {
+  try {
+    return execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
+      .split("\0").filter((p) => p && isEnvFile(p));
+  } catch {
+    return [];
+  }
+}
+
 export interface PreviewManagerOptions {
   root: string; // project root (parent of .crewmux)
-  agentDir: string;
+  /** config.yaml → project; names the default dir. Default: the root's folder name. */
+  project?: string;
+  /** Worktrees, logs, pid files and markers go here. Default defaultPreviewDir(root, project). */
+  dir?: string;
   config: PreviewConfig;
   now?: () => number;
   onEvent?: (e: PreviewEvent) => void;
@@ -51,6 +92,8 @@ interface Entry {
   worktree: string;
   logFile: string;
   lastTouched: number;
+  /** The page closed this preview's card: not in use any more, so it may make room for another. */
+  released?: boolean;
   /** Resolves when this start attempt leaves `starting`. */
   settled: Promise<PreviewStatus>;
   settle: (s: PreviewStatus) => void;
@@ -62,17 +105,24 @@ const SERVICE_TIMEOUT_MS = 90_000;
 const SETUP_TIMEOUT_MS = 10 * 60_000;
 const POLL_MS = 200;
 const KILL_GRACE_MS = 3_000;
+/** On shutdown (`crewmux down` gives the harness only a few seconds): SIGKILL after 1 s. */
+const STOP_GRACE_MS = 1_000;
 const GROUP_POLL_MS = 50;
 /** Touched within three heartbeats (30 s each): a board tab has this preview open. */
 const IN_USE_MS = 90_000;
 const FULL_LOG = "too many previews open — close a tab or raise preview.maxRunning";
-/** Names under the previews dir that belong to one sha: its worktree, log and setup marker. */
-const SHA_FILE = /^([0-9a-f]{12})(\.log|\.setup-done)?$/;
+const STOPPING_LOG = "crewmux is stopping";
+/** Names under the previews dir that belong to one sha: its worktree, log, setup marker and pid file. */
+const SHA_FILE = /^([0-9a-f]{12})(\.log|\.setup-done|\.pid)?$/;
+/** Process groups a harness started: `<pid>\n<cwd>\n`, so a later run can reap them after a crash. */
+const PID_FILE = /^(?:[0-9a-f]{12}|service)\.pid$/;
+const SERVICE_PID = "service.pid";
 const LOG_TAIL_LINES = 40;
 
 /**
  * Runs the project's program at a given commit, one process per full sha, each in its own detached
- * worktree under .crewmux/state/previews/<sha12>, on its own port, with a clean environment.
+ * worktree under the previews dir (defaultPreviewDir: outside the project), on its own port, with
+ * a clean environment.
  */
 export class PreviewManager implements PreviewAccess {
   private readonly entries = new Map<string, Entry>();
@@ -84,19 +134,29 @@ export class PreviewManager implements PreviewAccess {
   private serviceChild?: ChildProcess;
   /** Bumped by stopAll, so a service start already under way does not spawn afterwards. */
   private epoch = 0;
-  /** Stops makeRoom started without waiting; stopAll waits for them too. */
-  private readonly evicting = new Set<Promise<void>>();
+  /** Set by stopAll: nothing starts any more (the page may still POST while the server closes). */
+  private closed = false;
+  /** Stops makeRoom started without waiting, with the groups they kill; stopAll hurries and waits for them. */
+  private readonly evicting = new Map<Promise<void>, (number | undefined)[]>();
 
   constructor(private readonly opts: PreviewManagerOptions) {
-    this.dir = join(opts.agentDir, "state", "previews");
+    this.dir = opts.dir ?? defaultPreviewDir(opts.root, opts.project ?? basename(opts.root));
     this.now = opts.now ?? Date.now;
+  }
+
+  /** At harness start: kill what a crashed run left running, then drop worktrees no board references. */
+  async recover(referenced: Set<string>): Promise<void> {
+    await reapOrphans(this.dir, this.opts.root);
+    await this.prune(referenced);
   }
 
   start(sha: string): PreviewStatus {
     if (!FULL_SHA.test(sha)) throw new Error(`not a full commit sha: ${JSON.stringify(sha)}`);
+    if (this.closed) return { state: "failed", log: STOPPING_LOG };
     const existing = this.entries.get(sha);
     if (existing) {
       existing.lastTouched = this.now();
+      existing.released = false;
       if (existing.state !== "failed") return snapshot(existing);
     }
     let settle!: (s: PreviewStatus) => void;
@@ -123,7 +183,16 @@ export class PreviewManager implements PreviewAccess {
 
   touch(sha: string): void {
     const e = this.entries.get(sha);
-    if (e) e.lastTouched = this.now();
+    if (e) {
+      e.lastTouched = this.now();
+      e.released = false;
+    }
+  }
+
+  /** No board tab shows this preview any more: it no longer counts as in use. It keeps running. */
+  release(sha: string): void {
+    const e = this.entries.get(sha);
+    if (e) e.released = true;
   }
 
   /** Test helper: resolves once the current start attempt is `ready` or `failed`. */
@@ -149,15 +218,24 @@ export class PreviewManager implements PreviewAccess {
     await this.removeFiles((sha12) => !keep.has(sha12), true);
   }
 
-  /** Stop all programs and the service, remove every preview worktree, then `git worktree prune`. */
+  /**
+   * Stop all programs, then the service (SIGKILL after 1 s), remove every preview worktree, then
+   * `git worktree prune`. Afterwards nothing starts any more.
+   */
   async stopAll(): Promise<void> {
+    this.closed = true;
     this.epoch++;
     const service = this.serviceChild;
     this.serviceChild = undefined;
     this.service = undefined;
     const all = [...this.entries.values()];
     this.entries.clear();
-    await Promise.all([...all.map((e) => this.stop(e, "down")), killGroup(service?.pid), ...this.evicting]);
+    // Evictions under way used the long grace: kill their groups again with the short one.
+    const evicting = [...this.evicting].map(([stopping, pids]) =>
+      Promise.all([stopping.catch(() => {}), ...pids.map((pid) => killGroup(pid, STOP_GRACE_MS))]));
+    await Promise.all([...all.map((e) => this.stop(e, "down", STOP_GRACE_MS)), ...evicting]);
+    await killGroup(service?.pid, STOP_GRACE_MS);
+    if (service?.pid !== undefined) removePidFile(join(this.dir, SERVICE_PID), service.pid);
     await this.removeFiles(() => true, false);
   }
 
@@ -170,18 +248,19 @@ export class PreviewManager implements PreviewAccess {
     const excess = live.length - this.opts.config.maxRunning + 1;
     if (excess <= 0) return true;
     const now = this.now();
-    const idle = live.filter((e) => now - e.lastTouched >= IN_USE_MS).sort((a, b) => a.lastTouched - b.lastTouched);
+    const idle = live.filter((e) => e.released || now - e.lastTouched >= IN_USE_MS).sort((a, b) => a.lastTouched - b.lastTouched);
     if (idle.length < excess) return false;
     for (const e of idle.slice(0, excess)) {
+      const pids = [e.child?.pid, e.setup?.pid];
       const stopping = this.stop(e, "full");
-      this.evicting.add(stopping);
+      this.evicting.set(stopping, pids);
       void stopping.catch(() => {}).finally(() => this.evicting.delete(stopping));
     }
     return true;
   }
 
   /** Forget one attempt and kill its process group (or its setup's); resolves once they are gone. */
-  private async stop(e: Entry, reason: StopReason): Promise<void> {
+  private async stop(e: Entry, reason: StopReason, graceMs = KILL_GRACE_MS): Promise<void> {
     if (this.entries.get(e.sha) === e) this.entries.delete(e.sha);
     const { child, setup } = e;
     e.child = undefined; // the exit listener ignores a child that is no longer the entry's
@@ -192,7 +271,18 @@ export class PreviewManager implements PreviewAccess {
       this.opts.onEvent?.({ type: "preview.stopped", sha: e.sha, reason });
       e.settle(snapshot(e));
     }
-    await Promise.all([killGroup(child?.pid), killGroup(setup?.pid)]);
+    await Promise.all([this.kill(e, child?.pid, graceMs), this.kill(e, setup?.pid, graceMs)]);
+  }
+
+  /** Kill one of the entry's process groups, then forget its pid file (unless a newer attempt wrote it). */
+  private async kill(e: Entry, pid: number | undefined, graceMs = KILL_GRACE_MS): Promise<void> {
+    if (pid === undefined) return;
+    await killGroup(pid, graceMs);
+    removePidFile(this.pidFile(e), pid);
+  }
+
+  private pidFile(e: Entry): string {
+    return join(this.dir, `${e.sha12}.pid`);
   }
 
   /**
@@ -246,10 +336,11 @@ export class PreviewManager implements PreviewAccess {
       closeSync(fd);
     }
     e.child = child;
+    if (child.pid !== undefined) writePidFile(this.pidFile(e), child.pid, e.worktree);
     child.on("error", (err) => this.fail(e, `could not start: ${err.message}`));
     child.on("exit", (code, signal) => {
       if (e.child !== child) return;
-      void killGroup(child.pid); // the leader is gone; anything it left in its group goes too
+      void this.kill(e, child.pid); // the leader is gone; anything it left in its group goes too
       e.child = undefined;
       if (e.state !== "failed") this.fail(e, `program exited (${signal ?? `code ${code}`})`);
     });
@@ -284,14 +375,15 @@ export class PreviewManager implements PreviewAccess {
 
   private async ensureWorktree(e: Entry): Promise<void> {
     const { root } = this.opts;
-    if (existsSync(e.worktree)) {
-      if (await isWorktreeAt(e.worktree, e.sha)) return;
-      rmSync(e.worktree, { recursive: true, force: true });
+    if (existsSync(e.worktree) && !(await isWorktreeAt(e.worktree, e.sha))) rmSync(e.worktree, { recursive: true, force: true });
+    if (!existsSync(e.worktree)) {
+      // Always prune: a registered worktree whose directory is gone (crash, rm -rf) blocks `add`.
+      await git(root, "worktree", "prune");
+      rmSync(join(this.dir, `${e.sha12}.setup-done`), { force: true }); // a fresh worktree needs setup again
+      // The repo's hooks (post-checkout…) would run with the harness's environment: none run here.
+      await git(root, "-c", "core.hooksPath=/dev/null", "worktree", "add", "--detach", e.worktree, e.sha);
     }
-    // Always prune: a registered worktree whose directory is gone (crash, rm -rf state) blocks `add`.
-    await git(root, "worktree", "prune");
-    rmSync(join(this.dir, `${e.sha12}.setup-done`), { force: true }); // a fresh worktree needs setup again
-    await git(root, "worktree", "add", "--detach", e.worktree, e.sha);
+    await scrubEnvFiles(e.worktree);
   }
 
   /**
@@ -312,6 +404,7 @@ export class PreviewManager implements PreviewAccess {
       closeSync(fd);
     }
     e.setup = child;
+    if (child.pid !== undefined) writePidFile(this.pidFile(e), child.pid, e.worktree);
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -324,7 +417,7 @@ export class PreviewManager implements PreviewAccess {
     clearTimeout(timer);
     if (e.setup === child) {
       e.setup = undefined;
-      await killGroup(child.pid); // whatever it left running (stop() already did this when it took the child)
+      await this.kill(e, child.pid); // whatever it left running (stop() already did this when it took the child)
     }
     if (end instanceof Error) throw new Error(`setup failed: ${end.message}`);
     if (timedOut) throw new Error(`setup failed: not done within ${SETUP_TIMEOUT_MS / 1000} s`);
@@ -344,10 +437,14 @@ export class PreviewManager implements PreviewAccess {
 
   /** The backing service starts once per manager; every preview shares its port. */
   private ensureService(): Promise<number> {
-    this.service ??= this.startService().catch((err: unknown) => {
-      this.service = undefined; // let a later start retry
-      throw err;
-    });
+    if (this.closed) return Promise.reject(new Error(STOPPING_LOG));
+    if (!this.service) {
+      const service: Promise<number> = this.startService().catch((err: unknown) => {
+        if (this.service === service) this.service = undefined; // let a later start retry
+        throw err;
+      });
+      this.service = service;
+    }
     return this.service;
   }
 
@@ -368,11 +465,14 @@ export class PreviewManager implements PreviewAccess {
       closeSync(fd);
     }
     this.serviceChild = child;
+    const pidFile = join(this.dir, SERVICE_PID);
+    if (child.pid !== undefined) writePidFile(pidFile, child.pid, this.opts.root);
     let exited = false;
     child.on("error", () => (exited = true));
     child.on("exit", () => {
       exited = true;
-      void killGroup(child.pid); // the leader is gone; anything it left in its group goes too
+      // the leader is gone; anything it left in its group goes too
+      void killGroup(child.pid).then(() => child.pid !== undefined && removePidFile(pidFile, child.pid));
       if (this.serviceChild === child) {
         this.serviceChild = undefined;
         this.service = undefined;
@@ -406,7 +506,7 @@ export class PreviewManager implements PreviewAccess {
     const logTail = withLog && existsSync(e.logFile) ? tail(e.logFile) : "";
     e.log = logTail ? `${logTail}\n${detail}` : detail;
     if (e.child) {
-      void killGroup(e.child.pid);
+      void this.kill(e, e.child.pid);
       e.child = undefined;
     }
     this.opts.onEvent?.({ type: "preview.failed", sha: e.sha, detail });
@@ -461,18 +561,85 @@ async function isWorktreeAt(dir: string, sha: string): Promise<boolean> {
   }
 }
 
+/** Delete the tracked `.env` / `.env.*` files (not `*.example` / `*.sample`) of a preview worktree. */
+async function scrubEnvFiles(worktree: string): Promise<void> {
+  const tracked = (await git(worktree, "ls-files", "-z")).split("\0").filter(Boolean);
+  for (const rel of tracked) if (isEnvFile(rel)) rmSync(join(worktree, rel), { force: true });
+}
+
+function writePidFile(file: string, pid: number, cwd: string): void {
+  writeFileSync(file, `${pid}\n${cwd}\n`);
+}
+
+/** Delete a pid file if it still records `pid` (a newer attempt may have written its own). */
+function removePidFile(file: string, pid: number): void {
+  try {
+    if (readFileSync(file, "utf8").split("\n")[0] === String(pid)) rmSync(file, { force: true });
+  } catch {
+    // already gone
+  }
+}
+
+/**
+ * Kill what a crashed harness left running: every process group recorded in a pid file under `dir`
+ * whose leader still runs where it was started (a program or setup: in its worktree under `dir`;
+ * the service: in the project `root`). A pid reused by an unrelated process fails that check and is
+ * left alone. The pid files are deleted either way.
+ */
+export async function reapOrphans(dir: string, root: string): Promise<void> {
+  if (!existsSync(dir)) return;
+  const kills: Promise<void>[] = [];
+  for (const name of readdirSync(dir)) {
+    if (!PID_FILE.test(name)) continue;
+    const file = join(dir, name);
+    let lines: string[];
+    try {
+      lines = readFileSync(file, "utf8").split("\n");
+    } catch {
+      continue;
+    }
+    const pid = Number(lines[0]);
+    const cwd = lines[1] ?? "";
+    const where = name === SERVICE_PID ? realOr(cwd) !== undefined && realOr(cwd) === realOr(root) : isUnder(cwd, dir);
+    if (Number.isInteger(pid) && pid > 1 && where && runsIn(pid, cwd)) kills.push(killGroup(pid, STOP_GRACE_MS));
+    rmSync(file, { force: true });
+  }
+  await Promise.all(kills);
+}
+
+const realOr = (p: string) => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return undefined;
+  }
+};
+
+/** `path` is inside `dir` (both resolved; a path that no longer exists is not). */
+function isUnder(path: string, dir: string): boolean {
+  const p = realOr(path);
+  const d = realOr(dir);
+  return p !== undefined && d !== undefined && p.startsWith(d + sep);
+}
+
+/** Process `pid` exists and its working directory is `cwd` (Linux /proc). */
+function runsIn(pid: number, cwd: string): boolean {
+  const actual = realOr(`/proc/${pid}/cwd`);
+  return actual !== undefined && actual === realOr(cwd);
+}
+
 /**
  * Kill the process group led by `pid`: SIGTERM, then SIGKILL if it is still there after a grace
  * period. Resolves once the group is gone. The group is polled, so the SIGKILL is never sent to a
  * group id that was already released (and could have been reused by then).
  */
-export async function killGroup(pid: number | undefined): Promise<void> {
+export async function killGroup(pid: number | undefined, graceMs = KILL_GRACE_MS): Promise<void> {
   if (pid === undefined || !signalGroup(pid, "SIGTERM")) return; // already gone
-  const killAt = Date.now() + KILL_GRACE_MS;
+  const killAt = Date.now() + graceMs;
   let killed = false;
   while (signalGroup(pid, 0)) {
     if (!killed && Date.now() >= killAt) killed = signalGroup(pid, "SIGKILL") || true;
-    else if (killed && Date.now() >= killAt + KILL_GRACE_MS) return; // stuck in the kernel; nothing more to do
+    else if (killed && Date.now() >= killAt + graceMs) return; // stuck in the kernel; nothing more to do
     await sleep(GROUP_POLL_MS);
   }
 }

@@ -1,6 +1,6 @@
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -444,7 +444,8 @@ describe("e2e: live before/after previews of a board card, served by the harness
     writeBoard({ before, after });
 
     const events: HarnessEvent[] = [];
-    harness = new Harness(loadConfig(root), { tmuxSession: "crewmux-e2e-preview-unused" });
+    const previewDir = join(mkdtempSync(join(tmpdir(), "harness-e2e-cache-")), "previews"); // never the real ~/.cache
+    harness = new Harness(loadConfig(root), { tmuxSession: "crewmux-e2e-preview-unused", previewDir });
     harness.bus.subscribe((e) => events.push(e));
     await harness.start();
     const token = JSON.parse(readFileSync(join(root, ".crewmux/state/board-view.json"), "utf8")).token as string;
@@ -463,6 +464,8 @@ describe("e2e: live before/after previews of a board card, served by the harness
     expect(await (await fetch(status.before.url!)).text()).toBe("app before-v1");
     expect(await (await fetch(status.after.url!)).text()).toBe("app after-v2");
     const ports = [status.before.url!, status.after.url!].map((u) => Number(new URL(u).port));
+    expect(readdirSync(previewDir).sort()).toEqual(expect.arrayContaining([before.slice(0, 12), after.slice(0, 12)])); // outside the project
+    expect(existsSync(join(root, ".crewmux/state/previews"))).toBe(false);
     expect(events.filter((e) => e.type === "preview.started").map((e) => e.type === "preview.started" && e.sha).sort()).toEqual([before, after].sort());
 
     // A board update that no longer shows "before" prunes its preview.

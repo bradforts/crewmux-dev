@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { AGENT_DIR, findAgentDir, loadConfig, type LoadedConfig } from "./config/load.js";
 import { previewEnvWarnings } from "./config/schema.js";
 import { Harness } from "./runtime/harness.js";
+import { defaultPreviewDir, reapOrphans, trackedEnvFiles } from "./runtime/previews.js";
 import { effectiveCli } from "./agents/presets.js";
 import * as tmux from "./terminal/tmux.js";
 import { chromeCommands } from "./terminal/chrome.js";
@@ -97,7 +98,11 @@ function doctor(): boolean {
   if (preview) {
     const warnings = previewEnvWarnings(preview.env);
     for (const w of warnings) console.log(`! preview.env: ${w}`);
-    if (!warnings.length) console.log("✓ preview configured");
+    const envFiles = trackedEnvFiles(cfg.root);
+    if (envFiles.length) {
+      console.log(`! preview: git tracks ${envFiles.join(", ")} — previews delete them from their worktrees, but they are in the repository; keep real keys out of git`);
+    }
+    if (!warnings.length && !envFiles.length) console.log("✓ preview configured");
   }
   return ok;
 }
@@ -285,7 +290,8 @@ async function serve(roles: string[]): Promise<void> {
   log("harness running — Alt-1..9 switch agent · Ctrl-b n add · Ctrl-b X remove · Ctrl-b m messages · Ctrl-b a answer · Ctrl-b d detach");
   log("this window is the log — press q to leave (agents keep running) · stop everything with `crewmux down`");
   const shutdown = () => {
-    setTimeout(() => process.exit(0), 3000).unref(); // never outlive the session, whatever hangs
+    // Never outlive the session, whatever hangs. Previews need longer: SIGKILL after 1 s, then their worktrees go.
+    setTimeout(() => process.exit(0), cfg.project.preview ? 6000 : 3000).unref();
     void stopControlServer(control, cfg.dir).then(() => harness.stop()).finally(() => process.exit(0));
   };
   for (const sig of ["SIGTERM", "SIGHUP"] as const) process.once(sig, shutdown); // not SIGINT: the tty is raw anyway
@@ -310,9 +316,13 @@ async function main(argv: string[]): Promise<void> {
     case "doctor": if (!doctor()) process.exitCode = 1; return;
     case "up": return up(args, !flags.has("--no-attach"), flags.has("--fresh"));
     case "down": {
-      const name = sessionName(loadConfig());
+      const cfg = loadConfig();
+      const name = sessionName(cfg);
+      // A running harness stops its previews itself when its window closes; a crashed one left them to us.
+      const answers = await sendControl(cfg.dir, { action: "status" }).then(() => true, () => false);
       await tmux.killSession(name);
       await tmux.killServer(); // the server is private to this project
+      if (!answers) await reapOrphans(defaultPreviewDir(cfg.root, cfg.project.project), cfg.root);
       console.log(`stopped ${name}`);
       return;
     }

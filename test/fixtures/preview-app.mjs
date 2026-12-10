@@ -1,10 +1,11 @@
 // Tiny program for preview tests: serves the commit's marker.txt on $PORT.
 // Flags: --xfo (send X-Frame-Options: DENY), --exit-after-ms=N (exit N ms after listening),
-// --never-listen (just sleep).
+// --never-listen (just sleep), --ignore-term (survive SIGTERM: only SIGKILL stops it).
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 
 const args = process.argv.slice(2);
+if (args.includes("--ignore-term")) process.on("SIGTERM", () => {});
 if (args.includes("--never-listen")) {
   setInterval(() => {}, 1 << 30);
 } else {

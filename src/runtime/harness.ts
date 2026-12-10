@@ -27,7 +27,7 @@ import { launchCwd, Readiness, wakeLine, WatchScheduler } from "./watch.js";
 import { MessageFeed } from "./message-feed.js";
 import type { WatchConfig } from "../config/schema.js";
 import { PreviewManager, referencedShas } from "./previews.js";
-import { git } from "../workspace/git.js";
+import { resolveCommit } from "../workspace/git.js";
 
 
 export interface HarnessOptions {
@@ -39,6 +39,8 @@ export interface HarnessOptions {
   /** Command for the sidebar pane in each agent window (`agent panel`); omitted = no sidebar. */
   panelArgv?: string[];
   dbFile?: string; // default .crewmux/state/harness.db
+  /** Where preview worktrees, logs and pid files go (tests); default defaultPreviewDir (user cache). */
+  previewDir?: string;
   wakeIntervalMs?: number; // how often watcher roles (coordinator) are checked for a due wake (default 30 s)
 }
 
@@ -89,7 +91,8 @@ export class Harness {
     });
     if (config.project.preview) {
       this.previews = new PreviewManager({
-        root: config.root, agentDir: config.dir, config: config.project.preview,
+        root: config.root, project: config.project.project, config: config.project.preview,
+        ...(opts.previewDir ? { dir: opts.previewDir } : {}),
         onEvent: (e) => this.bus.publish({ ...e, runId: this.runId }),
       });
     }
@@ -104,7 +107,7 @@ export class Harness {
       contextNote: (role) => this.compactNote(role),
       compact: (by, target, focus) => this.compact(target, { by, focus }),
       boards: this.boardAccess(),
-      resolveCommit: (ref) => this.resolveCommit(ref),
+      resolveCommit: (ref) => resolveCommit(config.root, ref),
       messages: this.feed,
     }, onCall, (caller) => this.readiness.request(caller.sessionId));
   }
@@ -127,6 +130,8 @@ export class Harness {
     this.wakeTimer = setInterval(() => this.tick(Date.now()), this.opts.wakeIntervalMs ?? 30_000);
     if (this.previews) {
       const previews = this.previews;
+      // A crashed run left programs (pid files) and worktrees behind: kill them, drop the unreferenced ones.
+      await previews.recover(referencedShas(this.authoredBoards())).catch((err: unknown) => this.warn("preview recovery", err));
       this.sweepTimer = setInterval(() => previews.sweep().catch((err: unknown) => this.warn("preview sweep", err)), 30_000);
     }
   }
@@ -254,25 +259,21 @@ export class Harness {
     };
   }
 
-  /** A git ref of the project → its full commit sha; undefined when it names no commit. */
-  private async resolveCommit(ref: string): Promise<string | undefined> {
-    try {
-      return (await git(this.config.root, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`)) || undefined;
-    } catch {
-      return undefined; // non-zero exit: not a commit (or not a repository)
-    }
-  }
-
-  /** Drop the previews of shas no board references any more (the generated team board has none). */
-  private async prunePreviews(): Promise<void> {
-    if (!this.previews) return;
+  /** Every board that is not generated (the team board has no previews). */
+  private authoredBoards(): Board[] {
     const boards: Board[] = [];
     for (const { name, source } of this.boards.list()) {
       if (source === "generated") continue;
       const b = this.boards.get(name);
       if (b) boards.push(b);
     }
-    await this.previews.prune(referencedShas(boards));
+    return boards;
+  }
+
+  /** Drop the previews of shas no board references any more. */
+  private async prunePreviews(): Promise<void> {
+    if (!this.previews) return;
+    await this.previews.prune(referencedShas(this.authoredBoards()));
   }
 
   /** Every role in roles.yaml (as it is on disk now) with its current status, for `crewmux status`. */
@@ -294,14 +295,16 @@ export class Harness {
     if (this.usageTimer) clearInterval(this.usageTimer);
     if (this.wakeTimer) clearInterval(this.wakeTimer);
     if (this.sweepTimer) clearInterval(this.sweepTimer);
+    // First, alongside the window kills (`crewmux down` gives this process a few seconds): no preview
+    // program or worktree outlives the run, and from now on the board page cannot start one.
+    const previews = this.previews?.stopAll().catch((err: unknown) => this.warn("stopping previews", err));
     for (const s of this.sessions.list()) {
       if (s.status === "exited") continue;
       await tmux.killWindow(s.window);
       this.markExited(s.id);
     }
     await Promise.all(this.deliveryQueues.values());
-    // Before the MCP server closes: no preview program or worktree outlives the run.
-    await this.previews?.stopAll().catch((err: unknown) => this.warn("stopping previews", err));
+    await previews; // before the MCP server closes
     this.bus.publish({ type: "run.status", runId: this.runId, status: "stopped", project: this.config.project.project });
     await this.mcp.stop();
     removeBoardView(this.config.dir);
