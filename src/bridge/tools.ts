@@ -49,6 +49,8 @@ export interface ProposalView {
   base: string;
   path: string;
   options: ProposalOption[];
+  /** False when the asker's role is not running: still listed (open it first, then answer), but the answer is refused with 409. */
+  running: boolean;
 }
 
 export interface ProposalAccess {

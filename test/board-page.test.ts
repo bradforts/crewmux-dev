@@ -419,6 +419,15 @@ describe("board page: proposals", () => {
     expect(button(doc, '[data-proposal="q1"]', "ไม่เอาสักแบบ — คิดใหม่")).toBeDefined();
   });
 
+  it("a proposal whose asker is not running is listed with its buttons disabled and a hint", async () => {
+    const { doc } = await open([proposal({ running: false }), proposal({ id: "q2", running: true })]);
+    const buttons = (id: string) => [...doc.querySelectorAll(`[data-proposal="${id}"] button`)];
+    expect(buttons("q1").length).toBeGreaterThan(0);
+    expect(buttons("q1").every((b) => b.hasAttribute("disabled"))).toBe(true);
+    expect(doc.querySelector('[data-proposal="q1"] .pstate')!.textContent).toBe("coder ไม่ได้เปิดอยู่ — เปิดก่อนแล้วค่อยตอบ");
+    expect(buttons("q2").some((b) => b.hasAttribute("disabled"))).toBe(false);
+  });
+
   it("pick sends {kind:'pick', option} with JSON content-type, then shows sent", async () => {
     const { doc, sent } = await open([proposal()]);
     button(doc, '[data-proposal="q1"] .opt[data-opt="b"]', "เลือก").click();

@@ -11,7 +11,8 @@ export function isProposalEvent(e: HarnessEvent): boolean {
 /**
  * Proposals the human has not answered yet, oldest first. A proposal is a `question` to the user
  * that carries options. It stays open until an `answer` from the user replies to it, a newer
- * proposal from the same role for the same (normalised) item replaces it, or its role is not running.
+ * proposal from the same role for the same (normalised) item replaces it. One whose role is not running
+ * stays listed, flagged `running: false` (open the role first, then answer).
  * Whatever else the asker says in the meantime does not close it.
  */
 export function openProposals(events: HarnessEvent[], running: (role: string) => boolean): ProposalView[] {
@@ -29,10 +30,10 @@ export function openProposals(events: HarnessEvent[], running: (role: string) =>
     open.set(m.id, {
       id: m.id, from: m.from, ts: e.ts, question: m.content,
       ...(m.proposal.item ? { item: m.proposal.item } : {}),
-      base: m.proposal.base, path: m.proposal.path, options: m.proposal.options,
+      base: m.proposal.base, path: m.proposal.path, options: m.proposal.options, running: true,
     });
   }
-  return [...open.values()].filter((p) => running(p.from));
+  return [...open.values()].map((p) => ({ ...p, running: running(p.from) }));
 }
 
 /** One line: the human's free text must not start new lines in the asker's terminal (no fake "[crewmux]" lines). */

@@ -75,7 +75,7 @@ describe("openProposals", () => {
     expect(open[0]!.options).toHaveLength(2);
   });
 
-  it("closed by an answer with replyTo, by a newer proposal for the same item, or when the asker is not running", () => {
+  it("closed by an answer with replyTo or by a newer proposal for the same item; an asker that is not running only flags it", () => {
     const answered = [proposal("r", "p1", "coder"), ev("r", { id: "a1", from: "user", to: "coder", type: "answer", replyTo: "p1", content: "x" })];
     expect(openProposals(answered, all)).toEqual([]);
 
@@ -88,7 +88,10 @@ describe("openProposals", () => {
     const other = [proposal("r", "p1", "coder", "x"), proposal("r", "p2", "designer", "x")];
     expect(ids(openProposals(other, all))).toEqual(["p1", "p2"]);
 
-    expect(openProposals([proposal("r", "p1", "coder")], (role) => role !== "coder")).toEqual([]);
+    // a role that is not running does not close its proposal: it stays listed, flagged
+    const down = openProposals([proposal("r", "p1", "coder")], (role) => role !== "coder");
+    expect(down.map((p) => [p.id, p.running])).toEqual([["p1", false]]);
+    expect(openProposals([proposal("r", "p1", "coder")], all)[0]!.running).toBe(true);
   });
 
   it("plain questions are not proposals", () => {
@@ -97,7 +100,7 @@ describe("openProposals", () => {
 });
 
 describe("formatAnswer", () => {
-  const p: ProposalView = { id: "p1", from: "coder", ts: 1, question: "q", item: "Sign-up page", base: "b", path: "/", options: [opt("a"), opt("b")] as ProposalView["options"] };
+  const p: ProposalView = { id: "p1", from: "coder", ts: 1, question: "q", item: "Sign-up page", base: "b", path: "/", options: [opt("a"), opt("b")] as ProposalView["options"], running: true };
   const pin = { path: "/signup", selector: "main > h1", text: "Join", tag: "h1", note: "bigger" };
   const head = "[crewmux] the user answered your proposal p1 (Sign-up page): ";
 
@@ -177,7 +180,7 @@ describe("ProposalBook", () => {
     const { b } = book([proposal("r1", "p1", "coder"), ev("r2", { id: "m", from: "coder", to: "planner", type: "request", content: "x" })]);
     expect(ids(b.list())).toEqual(["p1"]);
     const down = book([proposal("r1", "p1", "coder")], () => false);
-    expect(down.b.list()).toEqual([]);
+    expect(down.b.list().map((p) => [p.id, p.running])).toEqual([["p1", false]]); // still listed, so the human can open the role first
   });
 });
 

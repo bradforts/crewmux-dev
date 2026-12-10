@@ -782,7 +782,7 @@ function buildPinBox(p) {
   send.addEventListener("click", () => {
     const note = ta.value.trim();
     const pins = pv.pins.map((x) => ({ path: x.path, selector: x.selector, text: x.text, tag: x.tag, note: x.note.trim() }));
-    if ((!pins.length && !note) || inflight.has(p.id) || sentIds.has(p.id)) return;
+    if ((!pins.length && !note) || inflight.has(p.id) || sentIds.has(p.id) || isDown(p.id)) return;
     answer(p, pv.single ? { kind: "changes", note, pins } : { kind: "pick-with-changes", option: pv.opt, note, pins });
   });
   const state = h("p", { class: "pstate", role: "status" });
@@ -813,12 +813,13 @@ function syncPins() {
   ui.hint.textContent = ui.hintMsg || (!canPoint ? "ชี้จุดในตัวอย่างไม่ได้ตอนนี้ — เขียนบอกในช่องด้านล่างอย่างเดียว"
     : pv.pointing ? "คลิกส่วนที่อยากแก้ในกรอบ After (Esc เพื่อหยุดชี้)" : "กด “ชี้จุด” เพื่อคลิกส่วนที่อยากแก้");
   const id = pv.pid;
-  const locked = sentIds.has(id) || inflight.has(id);
+  const down = isDown(id);
+  const locked = sentIds.has(id) || inflight.has(id) || down;
   ui.send.disabled = locked || (!pv.pins.length && !pv.note.trim());
   ui.ta.disabled = locked;
   for (const el of ui.list.querySelectorAll("input, button")) el.disabled = locked;
   ui.state.className = "pstate" + (failures.has(id) ? " err" : "");
-  ui.state.textContent = sentIds.has(id) ? "ส่งแล้ว — รอทีมส่งเวอร์ชันใหม่" : failures.get(id) || "";
+  ui.state.textContent = sentIds.has(id) ? "ส่งแล้ว — รอทีมส่งเวอร์ชันใหม่" : failures.get(id) || (down ? downHint(proposals.find((x) => x.id === id)) : "");
   ui.state.hidden = !ui.state.textContent;
 }
 
@@ -844,6 +845,10 @@ addEventListener("message", (ev) => {
   else if (d.crewmux === "pick-stopped") { pv.pointing = false; syncPins(); }
 });
 
+/** The asker is not running: the answer would be refused (409), so the page does not offer it. */
+const isDown = (id) => proposals.some((x) => x.id === id && x.running === false);
+const downHint = (p) => `${p.from} ไม่ได้เปิดอยู่ — เปิดก่อนแล้วค่อยตอบ`;
+
 async function answer(p, body) {
   failures.delete(p.id);
   inflight.add(p.id);
@@ -867,7 +872,8 @@ async function answer(p, body) {
 
 function proposalEl(p) {
   const sent = sentIds.has(p.id);
-  const locked = sent || inflight.has(p.id);
+  const down = p.running === false;
+  const locked = sent || inflight.has(p.id) || down;
   const single = p.options.length === 1;
   const btn = (text, fn, cls) => {
     const b = h("button", { type: "button", text, ...(cls ? { class: cls } : {}) });
@@ -884,7 +890,7 @@ function proposalEl(p) {
       ...(single
         ? [btn("อนุมัติ", () => answer(p, { kind: "approve" }), "go"), btn("ขอแก้…", () => openOption(p, o, true))]
         : [btn("เลือก", () => answer(p, { kind: "pick", option: o.id }), "go"), btn("เลือก แต่ขอแก้…", () => openOption(p, o, true))]))));
-  const state = h("p", { class: "pstate" + (failures.has(p.id) ? " err" : ""), role: "status", text: sent ? "ส่งแล้ว — รอทีมส่งเวอร์ชันใหม่" : failures.get(p.id) || "" });
+  const state = h("p", { class: "pstate" + (failures.has(p.id) ? " err" : ""), role: "status", text: sent ? "ส่งแล้ว — รอทีมส่งเวอร์ชันใหม่" : failures.get(p.id) || (down ? downHint(p) : "") });
   state.hidden = !state.textContent;
   let redo = null;
   if (!single) {
