@@ -124,6 +124,8 @@ export interface ProposalBookDeps {
   /** Every event that may hold an open proposal: the previous run's, then this run's. */
   events: () => HarnessEvent[];
   running: (role: string) => boolean;
+  /** Whether the role is still in the team's config. A proposal from a removed role is not listed: nobody is left to answer. Default: every role. */
+  known?: (role: string) => boolean;
   publish: (event: { type: "message"; envelope: AgentEnvelope }) => void;
 }
 
@@ -132,7 +134,8 @@ export class ProposalBook implements ProposalAccess {
   constructor(private readonly deps: ProposalBookDeps) {}
 
   list(): ProposalView[] {
-    return openProposals(this.deps.events(), this.deps.running);
+    const known = this.deps.known ?? (() => true);
+    return openProposals(this.deps.events(), this.deps.running).filter((p) => known(p.from));
   }
 
   answered(): AnsweredView[] {

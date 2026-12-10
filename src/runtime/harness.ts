@@ -81,6 +81,7 @@ export class Harness {
   private readonly proposalBook = new ProposalBook({
     events: () => this.messageLog,
     running: (role) => this.sessions.byRole(role) !== undefined,
+    known: (role) => Object.hasOwn(this.config.roles, role),
     publish: (e) => void this.bus.publish({ ...e, runId: this.runId }),
   });
 

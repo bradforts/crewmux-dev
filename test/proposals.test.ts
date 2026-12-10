@@ -165,6 +165,14 @@ describe("answered history", () => {
     expect(by.p5!.chosen).toMatchObject({ id: "a" });
   });
 
+  it("a proposal from a role no longer in the team is not listed; one whose role is only closed still is", () => {
+    const events = [proposal("r", "p1", "demo-coder", "Sign-up"), proposal("r", "p2", "coder", "Logo")];
+    const b = new ProposalBook({ events: () => events, running: (r) => r === "coder", known: (r) => r !== "demo-coder", publish: () => undefined });
+    expect(b.list().map((p) => p.id)).toEqual(["p2"]);
+    const closed = new ProposalBook({ events: () => events, running: () => false, known: () => true, publish: () => undefined });
+    expect(closed.list().map((p) => [p.id, p.running])).toEqual([["p1", false], ["p2", false]]);
+  });
+
   it("answer() publishes the structured answer on the envelope", () => {
     const published: AgentEnvelope[] = [];
     const b = new ProposalBook({ events: () => [proposal("r", "p1", "coder")], running: all, publish: (e) => void published.push(e.envelope) });
