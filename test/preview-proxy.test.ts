@@ -1,4 +1,4 @@
-import { createServer, type Server } from "node:http";
+import { createServer, request, type Server } from "node:http";
 import { connect, type Socket } from "node:net";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
@@ -68,6 +68,51 @@ describe("picker proxy", () => {
     await html.text();
     expect(html.headers.get("x-frame-options")).toBeNull();
     expect(html.headers.get("content-security-policy")).toBeNull();
+  });
+
+  it("HTML fetched by a script (sec-fetch-dest: empty) is left alone; document and iframe loads get the picker", async () => {
+    const up = await upstream((_req, res) => {
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end("<div>fragment</div>");
+    });
+    const p = await proxy(up.port);
+    const url = `http://127.0.0.1:${p.port}/`;
+    // fetch() forbids setting sec-fetch-*, so use node's http client
+    const get = (dest?: string) => new Promise<string>((resolve, reject) => {
+      request(url, { headers: dest ? { "sec-fetch-dest": dest } : {} }, (res) => {
+        let t = "";
+        res.on("data", (d) => (t += d));
+        res.on("end", () => resolve(t));
+      }).on("error", reject).end();
+    });
+    expect(await get("empty")).toBe("<div>fragment</div>");
+    expect(await get("document")).toContain("<script>");
+    expect(await get("iframe")).toContain("<script>");
+    expect(await get()).toContain("<script>");
+  });
+
+  it("502 when the preview program is unreachable", async () => {
+    const up = await upstream(() => {});
+    const port = up.port;
+    await new Promise<void>((r) => { up.server.closeAllConnections(); up.server.close(() => r()); });
+    const p = await proxy(port);
+    const res = await fetch(`http://127.0.0.1:${p.port}/`);
+    expect(res.status).toBe(502);
+    expect(await res.text()).toBe("preview program unreachable");
+  });
+
+  it("an upstream that dies mid-way through a non-HTML body ends the client request instead of hanging", async () => {
+    const up = await upstream((req, res) => {
+      res.writeHead(200, { "content-type": "application/octet-stream", "content-length": "1000000" });
+      res.write(Buffer.alloc(1000));
+      setTimeout(() => req.socket.destroy(), 50);
+    });
+    const p = await proxy(up.port);
+    const outcome = await Promise.race([
+      fetch(`http://127.0.0.1:${p.port}/big.bin`).then((r) => r.arrayBuffer()).then(() => "ended", () => "errored"),
+      new Promise<string>((r) => setTimeout(() => r("hung"), 3000)),
+    ]);
+    expect(outcome).not.toBe("hung");
   });
 
   it("WebSocket upgrade is forwarded", async () => {

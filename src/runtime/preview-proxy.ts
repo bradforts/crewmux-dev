@@ -30,15 +30,19 @@ export async function startPickerProxy(opts: { upstreamPort: number; boardOrigin
     // Ask for something we can edit; non-HTML bodies are not edited, but identity is still valid for them.
     headers["accept-encoding"] = "identity";
     const up = request({ host: "127.0.0.1", port: opts.upstreamPort, method: req.method, path: req.url, headers }, (ures) => {
+      // An upstream that dies mid-body must not leave the client waiting.
+      ures.on("error", () => res.destroy());
+      ures.on("close", () => {
+        if (!ures.complete) res.destroy();
+      });
       const type = String(ures.headers["content-type"] ?? "");
-      if (!/^text\/html\b/i.test(type)) {
+      if (!/^text\/html\b/i.test(type) || !wantsDocument(req)) {
         res.writeHead(ures.statusCode ?? 502, ures.statusMessage, ures.headers);
         ures.pipe(res);
         return;
       }
       const chunks: Buffer[] = [];
       ures.on("data", (c: Buffer) => chunks.push(c));
-      ures.on("error", () => res.destroy());
       ures.on("end", () => {
         const html = inject(Buffer.concat(chunks).toString("utf8"), tag);
         const out: IncomingHttpHeaders = { ...ures.headers };
@@ -53,7 +57,8 @@ export async function startPickerProxy(opts: { upstreamPort: number; boardOrigin
       });
     });
     up.on("error", () => {
-      if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain" });
+      if (res.headersSent) return void res.destroy(); // a body already started: cut it, do not append text to it
+      res.writeHead(502, { "content-type": "text/plain" });
       res.end("preview program unreachable");
     });
     res.on("close", () => up.destroy());
@@ -100,6 +105,12 @@ export async function startPickerProxy(opts: { upstreamPort: number; boardOrigin
       server.close(() => resolve());
     }),
   };
+}
+
+/** Fragments fetched by scripts (htmx, Turbo, fetch) must not get a second picker: inject only into page loads. */
+function wantsDocument(req: IncomingMessage): boolean {
+  const dest = req.headers["sec-fetch-dest"];
+  return dest === undefined || dest === "document" || dest === "iframe";
 }
 
 /** Before the last `</body>` (any case), else appended. */

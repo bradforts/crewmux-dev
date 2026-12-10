@@ -1,5 +1,7 @@
 // crewmux picker: injected into the user's preview pages by the picker proxy. No imports.
 (function () {
+  if (window.__crewmuxPicker) return; // a second copy (framed twice, or injected into a fetched fragment) would double every pin
+  window.__crewmuxPicker = true;
   var BOARD = __CREWMUX_BOARD_ORIGIN__;
   var on = false;
   var last = null;
