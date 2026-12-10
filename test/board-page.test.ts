@@ -488,3 +488,223 @@ describe("board page: proposals", () => {
     expect(button(doc, '[data-proposal="q1"] .opt[data-opt="a"]', "เลือก").hasAttribute("disabled")).toBe(false);
   });
 });
+
+describe("board page: pointing and pins", () => {
+  const AFTER = "http://127.0.0.1:5002";
+  const ready = {
+    before: { state: "ready", url: "http://localhost:5001/", framable: true },
+    after: { state: "ready", url: `${AFTER}/`, framable: true },
+  };
+  const proposal = (over: Record<string, unknown> = {}) => ({
+    id: "q1", from: "coder", ts: 1, question: "Which sign-up layout?", item: "sign-up page (options)", base: SHA_A, path: "/register",
+    options: [
+      { id: "a", title: "Single column", pros: [], cons: [], commit: SHA_A },
+      { id: "b", title: "Two columns", pros: [], cons: [], commit: SHA_B },
+    ],
+    ...over,
+  });
+  type Stub = { posts: { msg: unknown; origin: unknown }[]; win: object };
+  const setup = async (proposals: unknown[], fetchOver?: (url: string) => Response | undefined) => {
+    const sent: { url: string; init?: RequestInit }[] = [];
+    const page = await load(template, "http://127.0.0.1:4000/board/progress?t=x", (url, init) => {
+      const o = fetchOver?.(url);
+      if (o) return o;
+      if (url.startsWith("/board/progress.json")) return new Response(JSON.stringify(checklist()));
+      if (url.startsWith("/board/proposals.json")) return new Response(JSON.stringify({ proposals }));
+      if (url.includes("/answer")) { sent.push({ url, init }); return new Response(null, { status: 204 }); }
+      if (url.includes("/preview/")) return new Response(JSON.stringify(ready));
+      return new Response("{}", { status: 404 });
+    });
+    // happy-dom's iframe contentWindow is not a postMessage target we can watch: give each frame a stub window
+    const stubs = new Map<unknown, Stub>();
+    const proto = (page.win as unknown as { HTMLIFrameElement: { prototype: object } }).HTMLIFrameElement.prototype;
+    Object.defineProperty(proto, "contentWindow", { configurable: true, get(this: Element) {
+      let s = stubs.get(this);
+      if (!s) { const posts: Stub["posts"] = []; s = { posts, win: { postMessage: (msg: unknown, origin: unknown) => posts.push({ msg, origin }) } }; stubs.set(this, s); }
+      return s.win;
+    } });
+    const frame = (side: string) => {
+      const el = page.doc.querySelector(`#pvPanel .pane[data-side="${side}"] iframe`);
+      return { el, stub: el ? stubs.get(el) : undefined };
+    };
+    return { ...page, sent, frame, stubs };
+  };
+  const button = (doc: Window["document"], scope: string, text: string) =>
+    [...doc.querySelectorAll(`${scope} button`)].find((b) => b.textContent === text) as unknown as HTMLElement;
+  const message = (win: Window, init: { data: unknown; origin: string; source: unknown }) =>
+    win.dispatchEvent(new win.MessageEvent("message", init as never) as never);
+  const picked = (n = 1) => ({ crewmux: "picked", path: "/register", selector: `form > button:nth-child(${n})`, text: `Sign up ${n}`, tag: "button" });
+  const openChanges = async (proposals: unknown[] = [proposal()], fetchOver?: (url: string) => Response | undefined) => {
+    const t = await setup(proposals, fetchOver);
+    button(t.doc, '[data-proposal="q1"] .opt[data-opt="b"]', proposals.length && (proposals[0] as { options: unknown[] }).options.length === 1 ? "ขอแก้…" : "เลือก แต่ขอแก้…").click();
+    await settle();
+    return t;
+  };
+  const pins = (doc: Window["document"]) => [...doc.querySelectorAll("#pvPanel .pin")];
+
+  it("ask for changes turns picking on in the After frame only", async () => {
+    const t = await openChanges();
+    const after = t.frame("after");
+    expect(after.el).not.toBeNull();
+    expect(after.stub!.posts).toContainEqual({ msg: { crewmux: "pick", on: true }, origin: AFTER });
+    // Before is hidden (After-only view) and was never told anything
+    const before = t.frame("before");
+    expect(before.stub?.posts ?? []).toEqual([]);
+    // the toggle turns it off and on again
+    button(t.doc, "#pvPanel", "ชี้จุด").click();
+    await settle();
+    expect(after.stub!.posts.at(-1)).toEqual({ msg: { crewmux: "pick", on: false }, origin: AFTER });
+    button(t.doc, "#pvPanel", "ชี้จุด").click();
+    await settle();
+    expect(after.stub!.posts.at(-1)).toEqual({ msg: { crewmux: "pick", on: true }, origin: AFTER });
+    expect(before.stub?.posts ?? []).toEqual([]);
+  });
+
+  it("a plain preview does not turn picking on", async () => {
+    const t = await setup([proposal()]);
+    button(t.doc, '[data-proposal="q1"] .opt[data-opt="b"]', "ดูตัวอย่าง").click();
+    await settle();
+    expect(t.frame("after").stub?.posts ?? []).toEqual([]);
+    expect(t.doc.querySelector("#pvPanel .pinbox")).toBeNull();
+  });
+
+  it("a picked element becomes a pin; send posts pick-with-changes with pins and note", async () => {
+    const t = await openChanges();
+    const source = t.frame("after").stub!.win;
+    expect(button(t.doc, "#pvPanel .pinbox", "ส่ง").hasAttribute("disabled")).toBe(true);
+    message(t.win, { data: picked(), origin: AFTER, source });
+    await settle();
+    expect(pins(t.doc)).toHaveLength(1);
+    expect(pins(t.doc)[0]!.textContent).toContain('<button> "Sign up 1"');
+    const note = t.doc.querySelector("#pvPanel .pin input") as unknown as HTMLInputElement;
+    note.value = "make it bigger";
+    note.dispatchEvent(new t.win.Event("input") as unknown as Event);
+    const ta = t.doc.querySelector("#pvPanel .pinbox textarea") as unknown as HTMLTextAreaElement;
+    ta.value = "overall calmer";
+    ta.dispatchEvent(new t.win.Event("input") as unknown as Event);
+    expect(button(t.doc, "#pvPanel .pinbox", "ส่ง").hasAttribute("disabled")).toBe(false);
+    button(t.doc, "#pvPanel .pinbox", "ส่ง").click();
+    await settle();
+    expect(t.sent).toHaveLength(1);
+    expect(t.sent[0]!.url).toBe("/board/proposals/q1/answer?t=x");
+    expect(JSON.parse(String(t.sent[0]!.init!.body))).toEqual({
+      kind: "pick-with-changes", option: "b", note: "overall calmer",
+      pins: [{ path: "/register", selector: "form > button:nth-child(1)", text: "Sign up 1", tag: "button", note: "make it bigger" }],
+    });
+  });
+
+  it("a pin can be removed; a note alone is enough to send; Esc in the frame stops pointing", async () => {
+    const t = await openChanges();
+    const source = t.frame("after").stub!.win;
+    message(t.win, { data: picked(1), origin: AFTER, source });
+    message(t.win, { data: picked(2), origin: AFTER, source });
+    await settle();
+    expect(pins(t.doc)).toHaveLength(2);
+    (pins(t.doc)[0]!.querySelector("button") as unknown as HTMLElement).click();
+    await settle();
+    expect(pins(t.doc)).toHaveLength(1);
+    expect(pins(t.doc)[0]!.textContent).toContain("Sign up 2");
+    message(t.win, { data: { crewmux: "pick-stopped" }, origin: AFTER, source });
+    await settle();
+    expect(button(t.doc, "#pvPanel", "ชี้จุด").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("messages from another origin, another source, or without crewmux are ignored", async () => {
+    const t = await openChanges();
+    const source = t.frame("after").stub!.win;
+    message(t.win, { data: picked(), origin: "http://localhost:5002", source }); // wrong origin
+    message(t.win, { data: picked(), origin: AFTER, source: {} }); // wrong source
+    message(t.win, { data: picked(), origin: AFTER, source: (t.frame("before").el as unknown as { contentWindow: object }).contentWindow }); // the Before frame
+    message(t.win, { data: { selector: "x", tag: "b" }, origin: AFTER, source }); // no crewmux
+    message(t.win, { data: "picked", origin: AFTER, source });
+    message(t.win, { data: { crewmux: "pick-stopped" }, origin: "http://evil.test", source });
+    await settle();
+    expect(pins(t.doc)).toHaveLength(0);
+    expect(button(t.doc, "#pvPanel", "ชี้จุด").getAttribute("aria-pressed")).toBe("true");
+    message(t.win, { data: picked(), origin: AFTER, source });
+    await settle();
+    expect(pins(t.doc)).toHaveLength(1);
+  });
+
+  it("at most 8 pins", async () => {
+    const t = await openChanges();
+    const source = t.frame("after").stub!.win;
+    for (let i = 1; i <= 9; i++) message(t.win, { data: picked(i), origin: AFTER, source });
+    await settle();
+    expect(pins(t.doc)).toHaveLength(8);
+    expect(t.doc.querySelector("#pvPanel .pinhint")!.textContent).toContain("8");
+    button(t.doc, "#pvPanel .pinbox", "ส่ง").click();
+    await settle();
+    expect(JSON.parse(String(t.sent[0]!.init!.body)).pins).toHaveLength(8);
+  });
+
+  it("1-option proposal sends kind changes", async () => {
+    const t = await openChanges([proposal({ options: [proposal().options[1]] })]);
+    message(t.win, { data: picked(), origin: AFTER, source: t.frame("after").stub!.win });
+    await settle();
+    button(t.doc, "#pvPanel .pinbox", "ส่ง").click();
+    await settle();
+    const body = JSON.parse(String(t.sent[0]!.init!.body));
+    expect(body.kind).toBe("changes");
+    expect(body.option).toBeUndefined();
+    expect(body.pins).toHaveLength(1);
+  });
+
+  it("without a frame (open-in-new-tab fallback) there is no pointing, only the note", async () => {
+    const t = await openChanges([proposal()], (url) => url.includes("/preview/")
+      ? new Response(JSON.stringify({ ...ready, after: { ...ready.after, framable: false } })) : undefined);
+    expect(t.frame("after").el).toBeNull();
+    expect(t.doc.querySelector("#pvPanel .pinbox .ptoggle")!.hasAttribute("hidden")).toBe(true);
+    const ta = t.doc.querySelector("#pvPanel .pinbox textarea") as unknown as HTMLTextAreaElement;
+    ta.value = "just words";
+    ta.dispatchEvent(new t.win.Event("input") as unknown as Event);
+    button(t.doc, "#pvPanel .pinbox", "ส่ง").click();
+    await settle();
+    expect(JSON.parse(String(t.sent[0]!.init!.body))).toEqual({ kind: "pick-with-changes", option: "b", note: "just words", pins: [] });
+  });
+
+  it("a failed proposals poll (500, network error) keeps sent state, drafts and the open preview; 404 clears", async () => {
+    let mode: "ok" | "500" | "throw" | "404" = "ok";
+    const t = await setup([proposal()], (url) => {
+      if (!url.startsWith("/board/proposals.json") || mode === "ok") return undefined;
+      if (mode === "throw") throw new Error("down");
+      return new Response("{}", { status: mode === "500" ? 500 : 404 });
+    });
+    button(t.doc, '[data-proposal="q1"] .opt[data-opt="b"]', "ดูตัวอย่าง").click();
+    await settle();
+    button(t.doc, '[data-proposal="q1"] .opt[data-opt="a"]', "เลือก").click();
+    await settle();
+    for (const m of ["500", "throw"] as const) {
+      mode = m;
+      await t.advance(2500);
+      expect(t.doc.querySelectorAll("[data-proposal]")).toHaveLength(1);
+      expect(t.doc.querySelector('[data-proposal="q1"]')!.textContent).toContain("ส่งแล้ว");
+      expect(t.doc.querySelector("#pvPanel")!.hasAttribute("hidden")).toBe(false);
+    }
+    mode = "404";
+    await t.advance(2500);
+    expect(t.doc.querySelectorAll("[data-proposal]")).toHaveLength(0);
+    expect(t.doc.querySelector("#pvPanel")!.hasAttribute("hidden")).toBe(true);
+  });
+
+  it("buttons stay disabled while the answer is in flight, even across a re-render", async () => {
+    let list = [proposal()];
+    const t = await setup([], (url) => url.startsWith("/board/proposals.json") ? new Response(JSON.stringify({ proposals: list })) : undefined);
+    await t.advance(2500);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const w = t.win as unknown as { fetch: (u: string, i?: RequestInit) => Promise<Response> };
+    const orig = w.fetch;
+    w.fetch = (u, i) => u.includes("/answer") ? gate.then(() => orig(u, i)) : orig(u, i);
+    button(t.doc, '[data-proposal="q1"] .opt[data-opt="a"]', "เลือก").click();
+    await settle();
+    list = [proposal(), proposal({ id: "q2", question: "Another?", item: undefined })]; // the list changes: proposals re-render
+    await t.advance(2500);
+    expect(t.doc.querySelectorAll("[data-proposal]")).toHaveLength(2);
+    expect([...t.doc.querySelectorAll('[data-proposal="q1"] button')].every((b) => b.hasAttribute("disabled"))).toBe(true);
+    expect(button(t.doc, '[data-proposal="q2"]', "เลือก").hasAttribute("disabled")).toBe(false);
+    release();
+    await settle();
+    expect(t.sent).toHaveLength(1);
+  });
+});

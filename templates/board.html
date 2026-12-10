@@ -160,9 +160,16 @@ svg.edges.labels{z-index:2}
 .opt .con{color:var(--blocked)}
 .opt .files{color:var(--muted);font-size:.78rem}
 .opt .acts,.redo{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto}
-.prop button,.pvclose{padding:5px 12px;border:1px solid var(--line);border-radius:8px;background:none;color:inherit;font:inherit;font-size:.85rem;cursor:pointer}
-.prop button.go{background:var(--ink);color:var(--panel);border-color:var(--ink)}
-.prop button:disabled{opacity:.5;cursor:default}
+.prop button,.pvclose,.pinbox button{padding:5px 12px;border:1px solid var(--line);border-radius:8px;background:none;color:inherit;font:inherit;font-size:.85rem;cursor:pointer}
+.prop button.go,.pinbox button.go,.pinbox button[aria-pressed="true"]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.prop button:disabled,.pinbox button:disabled{opacity:.5;cursor:default}
+.pinbox{padding:12px 16px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.pinbox .pinhint{margin:0;color:var(--muted);font-size:.85rem;overflow-wrap:anywhere}
+.pin{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pin b{flex:none;min-width:1.6em;text-align:center;border-radius:50%;background:var(--blocked);color:#fff;font-size:.8rem}
+.pin .pt{flex:1 1 160px;min-width:0;overflow-wrap:anywhere;font-size:.85rem}
+.pin input,.pinbox textarea{flex:1 1 200px;font:inherit;font-size:.88rem;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit}
+.pinbox textarea{min-height:2.4em}
 .redo{margin-top:10px;align-items:flex-start}
 .redo textarea{flex:1 1 260px;min-height:2.4em;font:inherit;font-size:.88rem;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit}
 .pstate{margin:8px 0 0;font-size:.85rem;overflow-wrap:anywhere}
@@ -523,7 +530,12 @@ function paintPane(pane, side, p) {
     make = () => [h("p", { class: "msg", text: `${side} · ${shortSha(ref)}` })];
   } else if (st && st.state === "ready" && url && st.framable !== false) {
     key = "frame " + url;
-    make = () => [h("iframe", { src: url, title: `${SIDES[side].label}: ${url}` })];
+    make = () => {
+      const fr = h("iframe", { src: url, title: `${SIDES[side].label}: ${url}` });
+      // the picker script only starts listening once the page has loaded: tell it again then
+      if (side === "after") fr.addEventListener("load", () => { if (pv) { pv.posted = null; syncPins(); } });
+      return [fr];
+    };
   } else if (st && st.state === "ready" && url) {
     key = "tab " + url;
     make = () => [h("p", { class: "msg" }, "This program does not allow being shown in a frame. ",
@@ -540,6 +552,7 @@ function paintPane(pane, side, p) {
   if (pane.key === key) return;
   pane.key = key;
   pane.body.replaceChildren(...make());
+  if (side === "after") syncPins();
 }
 
 /**
@@ -708,6 +721,7 @@ let lastProposals = "";
 let previewsOn = null; // null = not known yet; learnt from the first option preview answer
 const waiting = new Map(); // normalised item -> proposal id (progress cards with this title get ⏸)
 const sentIds = new Set(); // answered; the section waits until the proposal leaves the list
+const inflight = new Set(); // answer POST sent, no reply yet: buttons stay disabled across re-renders
 const failures = new Map(); // proposal id -> the server's error text
 const drafts = new Map(); // proposal id -> text typed in the "think again" box (survives re-renders)
 
@@ -731,17 +745,107 @@ function closePv() {
   $("pvPanel").replaceChildren();
 }
 
-function openOption(p, o) {
+function openOption(p, o, changes) {
   const preview = { changes: (o.files || []).map((text) => ({ kind: "changed", text })), before: p.base, after: o.commit, path: p.path };
-  pv = { pid: p.id, opt: o.id, title: `${p.item || p.question} — ${o.title}`, preview };
+  pv = { pid: p.id, opt: o.id, title: `${p.item || p.question} — ${o.title}`, preview, single: p.options.length === 1, changes: !!changes, pointing: !!changes, pins: [], note: "", posted: null, ui: null };
+  if (changes) view = "after"; // pins go on the After frame only
   $("pvPanel").hidden = false;
   openDetail(subject());
   paintDetail();
+  if (changes) { pv.ui = buildPinBox(p); $("pvPanel").append(pv.ui.root); syncPins(); }
   $("pvPanel").scrollIntoView && $("pvPanel").scrollIntoView({ block: "nearest" });
 }
 
+/* ---- pointing: the human clicks elements in the After frame; each click becomes a numbered pin with a note ---- */
+const MAX_PINS = 8;
+const afterFrame = () => pv && pv.ui ? $("pvPanel").querySelector('.pane[data-side="after"] iframe') : null;
+const frameOrigin = (f) => { try { return new URL(f.src).origin; } catch { return ""; } };
+function postPick(on) {
+  const f = afterFrame();
+  const origin = f && frameOrigin(f);
+  if (!f || !f.contentWindow || !origin || origin === "null") return;
+  try { f.contentWindow.postMessage({ crewmux: "pick", on }, origin); if (on) pv.posted = f; } catch { /* the frame went away */ }
+}
+
+function buildPinBox(p) {
+  const toggle = h("button", { type: "button", class: "ptoggle", text: "ชี้จุด" });
+  toggle.addEventListener("click", () => {
+    pv.pointing = !pv.pointing;
+    if (pv.pointing) pv.posted = null; else postPick(false);
+    syncPins();
+  });
+  const hint = h("p", { class: "pinhint" });
+  const list = h("div", { class: "pinlist" });
+  const ta = h("textarea", { rows: "2", maxlength: "500", placeholder: "อยากให้แก้อะไร", "aria-label": "อยากให้แก้อะไร" });
+  ta.addEventListener("input", () => { pv.note = ta.value; syncPins(); });
+  const send = h("button", { type: "button", class: "go", text: "ส่ง" });
+  send.addEventListener("click", () => {
+    const note = ta.value.trim();
+    const pins = pv.pins.map((x) => ({ path: x.path, selector: x.selector, text: x.text, tag: x.tag, note: x.note.trim() }));
+    if (!pins.length && !note) return;
+    answer(p, pv.single ? { kind: "changes", note, pins } : { kind: "pick-with-changes", option: pv.opt, note, pins });
+  });
+  const state = h("p", { class: "pstate", role: "status" });
+  return { root: h("div", { class: "pinbox" }, h("div", { class: "acts" }, toggle), hint, list, ta, h("div", { class: "acts" }, send), state), toggle, hint, list, ta, send, state, hintMsg: "" };
+}
+
+function renderPinRows() {
+  const ui = pv.ui;
+  ui.list.replaceChildren(...pv.pins.map((x, i) => {
+    const note = h("input", { type: "text", maxlength: "500", placeholder: "แก้ตรงนี้ยังไง", "aria-label": `หมายเหตุจุด ${i + 1}` });
+    note.value = x.note;
+    note.addEventListener("input", () => { x.note = note.value; });
+    const del = h("button", { type: "button", class: "pdel", text: "✕", "aria-label": `ลบจุด ${i + 1}` });
+    del.addEventListener("click", () => { pv.pins.splice(i, 1); ui.hintMsg = ""; renderPinRows(); syncPins(); });
+    return h("div", { class: "pin" }, h("b", { text: String(i + 1) }), h("span", { class: "pt", text: `<${x.tag}> "${x.text}"` }), note, del);
+  }));
+}
+
+/** Refresh the pin box from state: toggle, hint, send button, status line; (re)tell the After frame to point. */
+function syncPins() {
+  if (!pv || !pv.ui) return;
+  const ui = pv.ui;
+  const f = afterFrame();
+  const canPoint = !!f;
+  ui.toggle.hidden = !canPoint;
+  ui.toggle.setAttribute("aria-pressed", String(canPoint && pv.pointing));
+  if (canPoint && pv.pointing && pv.posted !== f) postPick(true);
+  ui.hint.textContent = ui.hintMsg || (!canPoint ? "ชี้จุดในตัวอย่างไม่ได้ตอนนี้ — เขียนบอกในช่องด้านล่างอย่างเดียว"
+    : pv.pointing ? "คลิกส่วนที่อยากแก้ในกรอบ After (Esc เพื่อหยุดชี้)" : "กด “ชี้จุด” เพื่อคลิกส่วนที่อยากแก้");
+  const id = pv.pid;
+  const locked = sentIds.has(id) || inflight.has(id);
+  ui.send.disabled = locked || (!pv.pins.length && !pv.note.trim());
+  ui.ta.disabled = locked;
+  ui.state.className = "pstate" + (failures.has(id) ? " err" : "");
+  ui.state.textContent = sentIds.has(id) ? "ส่งแล้ว — รอทีมส่งเวอร์ชันใหม่" : failures.get(id) || "";
+  ui.state.hidden = !ui.state.textContent;
+}
+
+function addPin(d) {
+  const ui = pv.ui;
+  if (pv.pins.length >= MAX_PINS) { ui.hintMsg = `ครบ ${MAX_PINS} จุดแล้ว — ลบจุดเก่าก่อนถึงจะชี้เพิ่มได้`; syncPins(); return; }
+  const str = (v, n) => (typeof v === "string" ? v : "").slice(0, n);
+  pv.pins.push({ path: str(d.path, 300), selector: str(d.selector, 300), text: str(d.text, 200), tag: str(d.tag, 40) || "?", note: "" });
+  ui.hintMsg = "";
+  renderPinRows();
+  syncPins();
+}
+
+/** Only the After frame, at the origin it was created with, may talk to the page; everything else is ignored. */
+addEventListener("message", (ev) => {
+  const f = afterFrame();
+  if (!f || !pv.changes || !f.contentWindow || ev.source !== f.contentWindow) return;
+  const origin = frameOrigin(f);
+  if (!origin || origin === "null" || ev.origin !== origin) return;
+  const d = ev.data;
+  if (!d || typeof d !== "object") return;
+  if (d.crewmux === "picked") addPin(d);
+  else if (d.crewmux === "pick-stopped") { pv.pointing = false; syncPins(); }
+});
+
 async function answer(p, body) {
   failures.delete(p.id);
+  inflight.add(p.id);
   const sec = document.querySelector(`[data-proposal="${CSS.escape(p.id)}"]`);
   if (sec) for (const b of sec.querySelectorAll("button")) b.disabled = true;
   try {
@@ -755,15 +859,17 @@ async function answer(p, body) {
   } catch {
     failures.set(p.id, "harness not reachable — is crewmux running?");
   }
+  inflight.delete(p.id);
   renderProposals();
 }
 
 function proposalEl(p) {
   const sent = sentIds.has(p.id);
+  const locked = sent || inflight.has(p.id);
   const single = p.options.length === 1;
   const btn = (text, fn, cls) => {
     const b = h("button", { type: "button", text, ...(cls ? { class: cls } : {}) });
-    if (sent) b.disabled = true;
+    if (locked) b.disabled = true;
     b.addEventListener("click", fn);
     return b;
   };
@@ -772,10 +878,10 @@ function proposalEl(p) {
     h("ul", {}, ...(o.pros || []).map((t) => h("li", { class: "pro", text: "✓ " + t })), ...(o.cons || []).map((t) => h("li", { class: "con", text: "✗ " + t }))),
     previewsOn !== true && o.files && o.files.length ? h("div", { class: "files", text: o.files.join("\n"), style: { "white-space": "pre-line" } }) : null,
     h("div", { class: "acts" },
-      btn("ดูตัวอย่าง", () => openOption(p, o)),
+      btn("ดูตัวอย่าง", () => openOption(p, o, false)),
       ...(single
-        ? [btn("อนุมัติ", () => answer(p, { kind: "approve" }), "go"), btn("ขอแก้…", () => openOption(p, o))]
-        : [btn("เลือก", () => answer(p, { kind: "pick", option: o.id }), "go"), btn("เลือก แต่ขอแก้…", () => openOption(p, o))]))));
+        ? [btn("อนุมัติ", () => answer(p, { kind: "approve" }), "go"), btn("ขอแก้…", () => openOption(p, o, true))]
+        : [btn("เลือก", () => answer(p, { kind: "pick", option: o.id }), "go"), btn("เลือก แต่ขอแก้…", () => openOption(p, o, true))]))));
   const state = h("p", { class: "pstate" + (failures.has(p.id) ? " err" : ""), role: "status", text: sent ? "ส่งแล้ว — รอทีมส่งเวอร์ชันใหม่" : failures.get(p.id) || "" });
   state.hidden = !state.textContent;
   let redo = null;
@@ -783,7 +889,7 @@ function proposalEl(p) {
     const ta = h("textarea", { rows: "2", placeholder: "อยากได้แบบไหน", "aria-label": "อยากได้แบบไหน" });
     ta.value = drafts.get(p.id) || "";
     ta.addEventListener("input", () => drafts.set(p.id, ta.value));
-    if (sent) ta.disabled = true;
+    if (locked) ta.disabled = true;
     redo = h("div", { class: "redo" }, ta, btn("ไม่เอาสักแบบ — คิดใหม่", () => {
       const note = ta.value.trim();
       if (!note) { failures.set(p.id, "เขียนก่อนว่าอยากได้แบบไหน"); renderProposals(); return; }
@@ -800,17 +906,21 @@ function renderProposals() {
   const strip = $("proposals");
   strip.hidden = !proposals.length;
   $("propList").replaceChildren(...proposals.map(proposalEl));
+  syncPins();
 }
 
 async function pollProposals() {
-  let list = [];
+  // Only an ok answer (or 404 = none) replaces the list; a failed poll must not wipe sent / drafts / the open preview.
+  let list;
   try {
     const res = await fetch(withToken("/board/proposals.json"), { cache: "no-store" });
     if (res.ok) {
       const data = await res.json();
-      if (data && Array.isArray(data.proposals)) list = data.proposals;
-    }
-  } catch { /* the board poll reports the harness being away */ }
+      if (!data || !Array.isArray(data.proposals)) return;
+      list = data.proposals;
+    } else if (res.status === 404) list = [];
+    else return;
+  } catch { return; /* the board poll reports the harness being away */ }
   const text = JSON.stringify(list);
   if (text === lastProposals) return;
   lastProposals = text;
