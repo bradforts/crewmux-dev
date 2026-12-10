@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { PreviewConfig } from "../src/config/schema.js";
 import { describe as describeEvent } from "../src/runtime/harness.js";
-import { defaultPreviewDir, isEnvFile, PreviewManager, referencedShas, trackedEnvFiles, type PreviewEvent } from "../src/runtime/previews.js";
+import { defaultPreviewDir, isEnvFile, PreviewManager, PROXY_WARMUP_MS, referencedShas, trackedEnvFiles, type PreviewEvent } from "../src/runtime/previews.js";
 import type { Board, BoardCard, HarnessEvent } from "../src/protocol/index.js";
 import { resolveCommit } from "../src/workspace/git.js";
 
@@ -95,6 +95,17 @@ describe("PreviewManager", () => {
     expect(res.headers.get("x-frame-options")).toBeNull();
     await m.stopAll();
     expect(await refuses(st.port!)).toBe(true);
+  });
+
+  it("with boardOrigin, the proxy listens a while before ready (WSL forwards a new port to Windows only after a moment)", async () => {
+    const { root, dir, one } = makeRepo();
+    const m = manager(root, dir, { command: `node ${FIXTURE} --html` });
+    m.setBoardOrigin("http://127.0.0.1:4000");
+    const t0 = Date.now();
+    m.start(one);
+    const st = await m.whenSettled(one);
+    expect(st.state).toBe("ready");
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(PROXY_WARMUP_MS);
   });
 
   it("starts the program at the given commit on its own port, in a detached worktree", async () => {

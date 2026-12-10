@@ -120,6 +120,11 @@ const READY_TIMEOUT_MS = 90_000;
 const SERVICE_TIMEOUT_MS = 90_000;
 const SETUP_TIMEOUT_MS = 10 * 60_000;
 const POLL_MS = 200;
+/**
+ * How long a picker proxy listens before its preview is reported ready. Under WSL, Windows reaches a port that was
+ * just opened only after a moment; a frame loaded sooner shows "can't connect" until it is reloaded.
+ */
+export const PROXY_WARMUP_MS = 2_000;
 const KILL_GRACE_MS = 3_000;
 /** On shutdown (`crewmux down` gives the harness only a few seconds): SIGKILL after 1 s. */
 const STOP_GRACE_MS = 1_000;
@@ -350,6 +355,18 @@ export class PreviewManager implements PreviewAccess {
     e.port = port;
     e.upstreamPort = port;
 
+    // The proxy listens from the start, so port forwarders know its port by the time anyone frames it.
+    let proxyAt = 0;
+    if (this.opts.boardOrigin) {
+      const proxy = await startPickerProxy({ upstreamPort: port, boardOrigin: this.opts.boardOrigin });
+      if (!this.current(e)) {
+        await proxy.close();
+        return;
+      }
+      e.proxy = proxy;
+      proxyAt = Date.now();
+    }
+
     const fd = openSync(e.logFile, "a");
     let child: ChildProcess;
     try {
@@ -378,14 +395,11 @@ export class PreviewManager implements PreviewAccess {
       if (res && res.status < 500 && e.child === child && e.state === "starting") {
         e.framable = framable(res.headers);
         let shownPort = port;
-        if (this.opts.boardOrigin) {
-          const proxy = await startPickerProxy({ upstreamPort: port, boardOrigin: this.opts.boardOrigin });
-          if (e.child !== child || e.state !== "starting") {
-            await proxy.close();
-            return;
-          }
-          e.proxy = proxy;
-          e.port = shownPort = proxy.port;
+        if (e.proxy) {
+          const wait = proxyAt + PROXY_WARMUP_MS - Date.now();
+          if (wait > 0) await sleep(wait);
+          if (e.child !== child || e.state !== "starting") return;
+          e.port = shownPort = e.proxy.port;
           e.framable = true; // the proxy drops CSP / X-Frame-Options from HTML
         }
         e.state = "ready";
