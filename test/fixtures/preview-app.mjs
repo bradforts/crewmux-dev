@@ -19,6 +19,11 @@ if (args.includes("--never-listen")) {
       res.end(JSON.stringify(process.env));
       return;
     }
+    if (args.includes("--html")) {
+      res.writeHead(200, { ...headers, "content-type": "text/html" });
+      res.end(`<html><body>app ${readFileSync("marker.txt", "utf8").trim()}</body></html>`);
+      return;
+    }
     res.writeHead(200, headers);
     res.end(`app ${readFileSync("marker.txt", "utf8").trim()}`);
   });

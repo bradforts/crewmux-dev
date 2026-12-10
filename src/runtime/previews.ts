@@ -8,6 +8,7 @@ import type { PreviewAccess, PreviewState, PreviewStatus } from "../bridge/tools
 import type { PreviewConfig } from "../config/schema.js";
 import type { Board } from "../protocol/index.js";
 import { git } from "../workspace/git.js";
+import { startPickerProxy, type PickerProxy } from "./preview-proxy.js";
 
 /** Every before/after sha of every card on these boards: what prune keeps. */
 export function referencedShas(boards: Board[]): Set<string> {
@@ -76,6 +77,8 @@ export interface PreviewManagerOptions {
   config: PreviewConfig;
   now?: () => number;
   onEvent?: (e: PreviewEvent) => void;
+  /** The board's origin. When set (here or via setBoardOrigin), each ready program gets a picker proxy. */
+  boardOrigin?: string;
 }
 
 /** Bookkeeping for one start attempt of one sha. */
@@ -84,6 +87,9 @@ interface Entry {
   sha12: string;
   state: PreviewState;
   port?: number;
+  /** The program's own port; `port` is the proxy's once there is one. */
+  upstreamPort?: number;
+  proxy?: PickerProxy;
   log?: string;
   framable?: boolean;
   child?: ChildProcess;
@@ -195,6 +201,11 @@ export class PreviewManager implements PreviewAccess {
     if (e) e.released = true;
   }
 
+  /** Known once the board server listens; previews that become ready afterwards get a picker proxy. */
+  setBoardOrigin(origin: string): void {
+    this.opts.boardOrigin = origin;
+  }
+
   /** Test helper: resolves once the current start attempt is `ready` or `failed`. */
   whenSettled(sha: string): Promise<PreviewStatus> {
     const e = this.entries.get(sha);
@@ -262,7 +273,9 @@ export class PreviewManager implements PreviewAccess {
   /** Forget one attempt and kill its process group (or its setup's); resolves once they are gone. */
   private async stop(e: Entry, reason: StopReason, graceMs = KILL_GRACE_MS): Promise<void> {
     if (this.entries.get(e.sha) === e) this.entries.delete(e.sha);
-    const { child, setup } = e;
+    const { child, setup, proxy } = e;
+    e.proxy = undefined;
+    void proxy?.close().catch(() => {});
     e.child = undefined; // the exit listener ignores a child that is no longer the entry's
     e.setup = undefined;
     if (running(e)) {
@@ -325,6 +338,7 @@ export class PreviewManager implements PreviewAccess {
     const vars: Record<string, string> = { port: String(port), sha: e.sha12 };
     if (servicePort !== undefined) vars.servicePort = String(servicePort);
     e.port = port;
+    e.upstreamPort = port;
 
     const fd = openSync(e.logFile, "a");
     let child: ChildProcess;
@@ -352,9 +366,20 @@ export class PreviewManager implements PreviewAccess {
         .catch(() => undefined);
       if (res) await res.body?.cancel().catch(() => {});
       if (res && res.status < 500 && e.child === child && e.state === "starting") {
-        e.state = "ready";
         e.framable = framable(res.headers);
-        this.opts.onEvent?.({ type: "preview.started", sha: e.sha, port });
+        let shownPort = port;
+        if (this.opts.boardOrigin) {
+          const proxy = await startPickerProxy({ upstreamPort: port, boardOrigin: this.opts.boardOrigin });
+          if (e.child !== child || e.state !== "starting") {
+            await proxy.close();
+            return;
+          }
+          e.proxy = proxy;
+          e.port = shownPort = proxy.port;
+          e.framable = true; // the proxy drops CSP / X-Frame-Options from HTML
+        }
+        e.state = "ready";
+        this.opts.onEvent?.({ type: "preview.started", sha: e.sha, port: shownPort });
         e.settle(snapshot(e));
         return;
       }
@@ -509,6 +534,8 @@ export class PreviewManager implements PreviewAccess {
       void this.kill(e, e.child.pid);
       e.child = undefined;
     }
+    void e.proxy?.close().catch(() => {});
+    e.proxy = undefined;
     this.opts.onEvent?.({ type: "preview.failed", sha: e.sha, detail });
     e.settle(snapshot(e));
   }

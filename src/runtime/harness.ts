@@ -133,6 +133,7 @@ export class Harness {
     this.bus.addSink((e) => store.append(e));
     this.bus.subscribe((e) => this.onEvent(e));
     await this.mcp.start();
+    this.previews?.setBoardOrigin(this.mcp.origin);
     writeBoardView(this.config.dir, { runId: this.runId, origin: this.mcp.origin, token: this.boardToken });
     this.bus.publish({ type: "run.status", runId: this.runId, status: "started", project: this.config.project.project });
     this.watcher = setInterval(() => void this.reapExited(), this.opts.watchIntervalMs ?? 2000);

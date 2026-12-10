@@ -80,6 +80,23 @@ const waitFor = async (cond: () => boolean, ms: number) => {
 };
 
 describe("PreviewManager", () => {
+  it("with boardOrigin, status reports the proxy port and the page there has the picker", async () => {
+    const { root, dir, one } = makeRepo();
+    const m = manager(root, dir, { command: `node ${FIXTURE} --html --xfo` });
+    m.setBoardOrigin("http://127.0.0.1:4000");
+    m.start(one);
+    const st = await m.whenSettled(one);
+    expect(st.state).toBe("ready");
+    expect(st.framable).toBe(true);
+    const res = await fetch(`http://127.0.0.1:${st.port}/`);
+    const body = await res.text();
+    expect(body).toContain("app one");
+    expect(body).toContain('"http://127.0.0.1:4000"');
+    expect(res.headers.get("x-frame-options")).toBeNull();
+    await m.stopAll();
+    expect(await refuses(st.port!)).toBe(true);
+  });
+
   it("starts the program at the given commit on its own port, in a detached worktree", async () => {
     const { root, dir, one, two } = makeRepo();
     const statusBefore = git(root, "status", "--porcelain");
