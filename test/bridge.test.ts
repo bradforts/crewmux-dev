@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { HarnessMcpServer } from "../src/bridge/mcp-server.js";
-import { ToolError, type BoardAccess, type CallerIdentity, type MessageAccess, type MessagePage } from "../src/bridge/tools.js";
+import { ToolError, type BoardAccess, type BridgeDeps, type CallerIdentity, type MessageAccess, type MessagePage } from "../src/bridge/tools.js";
 import { EventBus } from "../src/core/event-bus.js";
 import { PathPolicy } from "../src/core/policy-engine.js";
 import { SessionRegistry } from "../src/core/session-registry.js";
@@ -47,6 +47,8 @@ const call = async (client: Client, name: string, args: Record<string, unknown> 
 };
 const messages = () => events.flatMap((e) => (e.type === "message" ? [e.envelope] : []));
 
+let bridgeDeps: BridgeDeps;
+
 beforeEach(async () => {
   const root = mkdtempSync(join(tmpdir(), "harness-"));
   agentDir = join(root, ".crewmux");
@@ -78,7 +80,7 @@ beforeEach(async () => {
       return PAGE;
     },
   };
-  server = new HarnessMcpServer({
+  bridgeDeps = {
     boards, messages: messageAccess, now: () => NOW,
     bus, sessions, policy: new PathPolicy(PolicyConfig.parse({ paths: { deny: ["*.env"] } })), agentDir,
     usage: (role) => usageOf.get(role),
@@ -87,7 +89,8 @@ beforeEach(async () => {
       if (target === "nobody") throw new ToolError(`no running agent with role "nobody"`);
       compactCalls.push({ by, target, focus });
     },
-  });
+  };
+  server = new HarnessMcpServer(bridgeDeps);
   await server.start();
 });
 afterEach(() => server.stop());
@@ -254,6 +257,31 @@ describe("harness MCP bridge", () => {
       expect(recipe, `${kind}: got ${r.sections.map((s: { title: string }) => s.title).join(" | ")}`).toBeDefined();
       expect(recipe!.text, kind).toMatch(layout);
     }
+    await client.close();
+  });
+
+  it("update_board: preview refs are resolved to full shas; unknown refs are refused", async () => {
+    const client = await connect(server.issueToken(identity("s_planner", "planner", "claude")));
+    const withPreview = (before: string, after: string) => ({
+      ...plan, layout: "checklist", edges: [],
+      columns: [{ id: "c", title: "c", cards: [{ id: "a", title: "signup", status: "done", preview: { changes: [{ kind: "new", text: "Sign-up page" }], before, after } }] }],
+    });
+    const preview = () => stored.get("pv")!.columns[0]!.cards[0]!.preview;
+    // without resolveCommit refs are stored unchanged
+    expect((await call(client, "update_board", { name: "pv", board: withPreview("94fa36d", "HEAD~1") })).isError).toBe(false);
+    expect(preview()).toMatchObject({ before: "94fa36d", after: "HEAD~1", path: "/" });
+    stored.clear();
+
+    const full = "94fa36d" + "0".repeat(33);
+    bridgeDeps.resolveCommit = async (ref) => (ref === "94fa36d" ? full : undefined);
+    expect((await call(client, "update_board", { name: "pv", board: withPreview("94fa36d", "94fa36d") })).isError).toBe(false);
+    expect(preview()).toMatchObject({ before: full, after: full });
+    stored.clear();
+
+    const bad = await call(client, "update_board", { name: "pv", board: withPreview("94fa36d", "nope") });
+    expect(bad.isError).toBe(true);
+    expect(bad.text).toContain("nope");
+    expect(stored.size).toBe(0);
     await client.close();
   });
 

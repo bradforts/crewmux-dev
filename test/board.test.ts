@@ -53,6 +53,24 @@ describe("board schema", () => {
     expect(BoardContent.safeParse(content({ columns: [{ id: "c", title: "c", cards: [card("a", { tags: Array(BOARD_LIMITS.tags + 1).fill("t") })] }] })).success).toBe(false);
   });
 
+  it("checklist layout and card preview", () => {
+    const withPreview = (preview: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+      content({ ...extra, columns: [{ id: "c", title: "c", cards: [card("x", { preview })] }] });
+    const change = { kind: "new", text: "Sign-up page" };
+    const ok = BoardContent.parse(withPreview({ changes: [change], before: "94fa36d", after: "HEAD~1" }, { layout: "checklist" }));
+    expect(ok.layout).toBe("checklist");
+    expect(ok.columns[0]!.cards[0]!.preview).toEqual({ changes: [change], before: "94fa36d", after: "HEAD~1", path: "/" });
+    expect(BoardContent.parse(content()).layout).toBeUndefined();
+    const bad = [
+      content({ layout: "grid" }),
+      withPreview({ changes: Array(13).fill(change) }),
+      withPreview({ changes: [{ kind: "new", text: "x".repeat(121) }] }),
+      withPreview({ changes: [] }),
+      withPreview({ changes: [change], before: "--upload-pack=x" }),
+    ];
+    for (const b of bad) expect(BoardContent.safeParse(b).success, JSON.stringify(b)).toBe(false);
+  });
+
   it("board names are lowercase slugs (they become file names)", () => {
     for (const ok of ["plan", "release-1", "a"]) expect(BoardName.safeParse(ok).success).toBe(true);
     for (const bad of ["", "Plan", "../x", "a/b", "a.json", "-x", "x".repeat(41)]) expect(BoardName.safeParse(bad).success, bad).toBe(false);

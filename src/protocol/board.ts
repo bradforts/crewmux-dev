@@ -47,6 +47,27 @@ const Title = z.string().min(1).max(BOARD_LIMITS.title);
 const Text = z.string().max(BOARD_LIMITS.text);
 const Short = z.string().min(1).max(BOARD_LIMITS.short);
 
+export const BoardLayout = z.enum(["columns", "checklist"]);
+export type BoardLayout = z.infer<typeof BoardLayout>;
+
+export const PreviewChange = z.object({
+  kind: z.enum(["new", "changed", "removed"]),
+  text: z.string().min(1).max(120),
+});
+export type PreviewChange = z.infer<typeof PreviewChange>;
+
+/** A git ref: no leading "-" so it can never be read as an option by git. */
+const CommitRef = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._/~^-]{0,99}$/, 'commit ref: a sha, branch, tag or HEAD~n (no leading "-")');
+
+/** What changed on a card, with the commits to render before/after previews from. */
+export const CardPreview = z.object({
+  changes: z.array(PreviewChange).min(1).max(12),
+  before: CommitRef.optional().describe('commit of the "before" state; the harness resolves it to a full sha'),
+  after: CommitRef.optional().describe('commit of the "after" state'),
+  path: z.string().startsWith("/").max(300).default("/").describe("page path to preview"),
+});
+export type CardPreview = z.infer<typeof CardPreview>;
+
 export const BoardCard = z.object({
   id: Id.describe("unique on this board; edges refer to it"),
   title: Title,
@@ -54,6 +75,7 @@ export const BoardCard = z.object({
   status: BoardStatus,
   tier: ProofTier.optional().describe("how the claim on this card was proven"),
   tags: z.array(Short).max(BOARD_LIMITS.tags).optional(),
+  preview: CardPreview.optional(),
 });
 export type BoardCard = z.infer<typeof BoardCard>;
 
@@ -84,6 +106,7 @@ export type BoardKpi = z.infer<typeof BoardKpi>;
 export const BoardContent = z
   .object({
     kind: BoardKind.optional().describe('plan | release | review | debug | handoff | custom — layout recipe: guide("board <kind>")'),
+    layout: BoardLayout.optional().describe("columns (default) | checklist"),
     title: Title,
     subtitle: z.string().max(300).optional(),
     banner: z.object({ text: z.string().min(1).max(500), status: BoardStatus }).optional(),
