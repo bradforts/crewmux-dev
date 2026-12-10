@@ -27,6 +27,7 @@ import { launchCwd, Readiness, wakeLine, WatchScheduler } from "./watch.js";
 import { MessageFeed } from "./message-feed.js";
 import type { WatchConfig } from "../config/schema.js";
 import { PreviewManager, referencedShas } from "./previews.js";
+import { ProposalBook } from "./proposals.js";
 import { changedFiles, resolveCommit } from "../workspace/git.js";
 
 
@@ -75,6 +76,16 @@ export class Harness {
   /** Browser credential for the board pages; one per run, never logged (written 0600 to state/board-view.json). */
   private readonly boardToken = randomBytes(32).toString("base64url");
   private readonly boards: ProjectBoards;
+  /** The run that was latest before this one started: its open proposals survive a restart. */
+  private previousRunId?: string;
+  private readonly proposalBook = new ProposalBook({
+    events: () => [
+      ...(this.store && this.previousRunId ? this.store.replay(this.previousRunId) : []),
+      ...(this.store?.replay(this.runId) ?? []),
+    ],
+    running: (role) => this.sessions.byRole(role) !== undefined,
+    publish: (e) => void this.bus.publish({ ...e, runId: this.runId }),
+  });
 
   constructor(private config: LoadedConfig, private readonly opts: HarnessOptions) {
     this.boards = new ProjectBoards({
@@ -121,6 +132,7 @@ export class Harness {
   async start(): Promise<void> {
     this.db = openDb(this.opts.dbFile ?? join(this.config.dir, "state", "harness.db"));
     const store = (this.store = new EventStore(this.db));
+    this.previousRunId = store.latestRunId(); // before this run's own "started" below
     this.bus.addSink((e) => store.append(e));
     this.bus.subscribe((e) => this.onEvent(e));
     await this.mcp.start();
@@ -258,6 +270,7 @@ export class Harness {
       put: (board) => this.boards.put(board),
       list: () => this.boards.list(),
       ...(this.previews ? { previews: this.previews } : {}),
+      proposals: this.proposalBook,
     };
   }
 

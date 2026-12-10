@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { z } from "zod";
-import { ArtifactKind, BoardContent, BoardName, CHECKLIST_BOARDS, MessageType, newId, PLAN_BOARD, Proposal, ProposalOption, ReviewVerdict, TEAM_BOARD, USER, type AgentEnvelope, type Board, type BoardSummary } from "../protocol/index.js";
+import { ArtifactKind, BoardContent, BoardName, CHECKLIST_BOARDS, MessageType, newId, PLAN_BOARD, Proposal, ProposalAnswer, ProposalOption, ReviewVerdict, TEAM_BOARD, USER, type AgentEnvelope, type Board, type BoardSummary } from "../protocol/index.js";
 import type { EventBus } from "../core/event-bus.js";
 import type { PathPolicy } from "../core/policy-engine.js";
 import type { SessionRegistry } from "../core/session-registry.js";
@@ -35,6 +35,33 @@ export interface BoardAccess {
   put: (board: Board) => void;
   /** Live before/after previews of card commits; absent when the project configures none. */
   previews?: PreviewAccess;
+  /** Open team proposals the human can answer from the board page; absent = none offered. */
+  proposals?: ProposalAccess;
+}
+
+/** One open proposal as the board page shows it. */
+export interface ProposalView {
+  id: string;
+  from: string;
+  ts: number;
+  question: string;
+  item?: string;
+  base: string;
+  path: string;
+  options: ProposalOption[];
+}
+
+export interface ProposalAccess {
+  list(): ProposalView[];
+  /** Throws ProposalError(status, message): 404 unknown/closed id, 409 already answered or asker not running, 400 option id not in the proposal / approve|changes on a multi-option proposal / pick on a 1-option proposal. */
+  answer(id: string, answer: ProposalAnswer): void;
+}
+
+export class ProposalError extends Error {
+  constructor(readonly status: 400 | 404 | 409, message: string) {
+    super(message);
+    this.name = "ProposalError";
+  }
 }
 
 /** One message as read_messages shows it. `seq` is the feed's own 1-based counter. */
