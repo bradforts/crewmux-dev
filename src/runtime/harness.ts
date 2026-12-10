@@ -26,6 +26,8 @@ import { teamBoard } from "./team-board.js";
 import { launchCwd, Readiness, wakeLine, WatchScheduler } from "./watch.js";
 import { MessageFeed } from "./message-feed.js";
 import type { WatchConfig } from "../config/schema.js";
+import { PreviewManager, referencedShas } from "./previews.js";
+import { git } from "../workspace/git.js";
 
 
 export interface HarnessOptions {
@@ -57,6 +59,9 @@ export class Harness {
   private watcher?: NodeJS.Timeout;
   private usageTimer?: NodeJS.Timeout;
   private wakeTimer?: NodeJS.Timeout;
+  private sweepTimer?: NodeJS.Timeout;
+  /** Live before/after previews of board cards; only when config.yaml has a `preview` block. */
+  private readonly previews?: PreviewManager;
   private readonly scheduler = new WatchScheduler();
   /** Which sessions' CLIs are up (first MCP request, or a minute after launch) — wakes wait for it. */
   private readonly readiness = new Readiness();
@@ -82,6 +87,12 @@ export class Harness {
       runId: this.runId,
       baseBranch: config.project.baseBranch,
     });
+    if (config.project.preview) {
+      this.previews = new PreviewManager({
+        root: config.root, agentDir: config.dir, config: config.project.preview,
+        onEvent: (e) => this.bus.publish({ ...e, runId: this.runId }),
+      });
+    }
     this.setWatchers();
     const onCall = opts.debug ? (c: { role: string }, method: string, detail: string) => opts.log?.(`  mcp ${c.role} ${method} ${detail}`.trimEnd()) : undefined;
     this.mcp = new HarnessMcpServer({
@@ -93,6 +104,7 @@ export class Harness {
       contextNote: (role) => this.compactNote(role),
       compact: (by, target, focus) => this.compact(target, { by, focus }),
       boards: this.boardAccess(),
+      resolveCommit: (ref) => this.resolveCommit(ref),
       messages: this.feed,
     }, onCall, (caller) => this.readiness.request(caller.sessionId));
   }
@@ -113,6 +125,10 @@ export class Harness {
     this.watcher = setInterval(() => void this.reapExited(), this.opts.watchIntervalMs ?? 2000);
     this.usageTimer = setInterval(() => this.pollUsage(), this.opts.usageIntervalMs ?? 20_000);
     this.wakeTimer = setInterval(() => this.tick(Date.now()), this.opts.wakeIntervalMs ?? 30_000);
+    if (this.previews) {
+      const previews = this.previews;
+      this.sweepTimer = setInterval(() => previews.sweep().catch((err: unknown) => this.warn("preview sweep", err)), 30_000);
+    }
   }
 
   /**
@@ -234,7 +250,29 @@ export class Harness {
       get: (name) => this.boards.get(name),
       put: (board) => this.boards.put(board),
       list: () => this.boards.list(),
+      ...(this.previews ? { previews: this.previews } : {}),
     };
+  }
+
+  /** A git ref of the project → its full commit sha; undefined when it names no commit. */
+  private async resolveCommit(ref: string): Promise<string | undefined> {
+    try {
+      return (await git(this.config.root, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`)) || undefined;
+    } catch {
+      return undefined; // non-zero exit: not a commit (or not a repository)
+    }
+  }
+
+  /** Drop the previews of shas no board references any more (the generated team board has none). */
+  private async prunePreviews(): Promise<void> {
+    if (!this.previews) return;
+    const boards: Board[] = [];
+    for (const { name, source } of this.boards.list()) {
+      if (source === "generated") continue;
+      const b = this.boards.get(name);
+      if (b) boards.push(b);
+    }
+    await this.previews.prune(referencedShas(boards));
   }
 
   /** Every role in roles.yaml (as it is on disk now) with its current status, for `crewmux status`. */
@@ -255,12 +293,15 @@ export class Harness {
     if (this.watcher) clearInterval(this.watcher);
     if (this.usageTimer) clearInterval(this.usageTimer);
     if (this.wakeTimer) clearInterval(this.wakeTimer);
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
     for (const s of this.sessions.list()) {
       if (s.status === "exited") continue;
       await tmux.killWindow(s.window);
       this.markExited(s.id);
     }
     await Promise.all(this.deliveryQueues.values());
+    // Before the MCP server closes: no preview program or worktree outlives the run.
+    await this.previews?.stopAll().catch((err: unknown) => this.warn("stopping previews", err));
     this.bus.publish({ type: "run.status", runId: this.runId, status: "stopped", project: this.config.project.project });
     await this.mcp.stop();
     removeBoardView(this.config.dir);
@@ -275,6 +316,7 @@ export class Harness {
       this.deliver(e.envelope); // queued before any wake below, so a watcher gets the message first
       this.tick(e.ts);
     }
+    if (e.type === "board.updated") this.prunePreviews().catch((err: unknown) => this.warn("preview prune", err));
     if (e.type === "message.delivery" && e.ok) this.bumpUnread(e.to).catch((err: unknown) => this.warn("badge", err));
     if (e.type === "message" && e.envelope.to === USER && e.envelope.type === "question") this.flagQuestion(e.envelope.from).catch((err: unknown) => this.warn("question flag", err));
     this.opts.log?.(describe(e));
@@ -516,6 +558,12 @@ export function describe(e: HarnessEvent): string {
     case "session.compact.failed": return `${t}  ! ${e.role} compact did not take effect after ${Math.round(e.waitedMs / 1000)}s${e.tokens ? ` (context still ${Math.round(e.tokens / 1000)}k)` : " (no new reading)"}`;
     case "board.updated": return `${t}  ${e.by} updated board ${e.name}`;
     case "watch.wake": return `${t}  ${e.role} woken (${e.reason}, ${e.pending} new)`;
+    case "preview.started": return `${t}  preview ${e.sha.slice(0, 12)} ready on port ${e.port}`;
+    case "preview.stopped": return `${t}  preview ${e.sha.slice(0, 12)} stopped (${e.reason})`;
+    case "preview.failed": {
+      const first = e.detail.split("\n")[0] ?? "";
+      return `${t}  ! preview ${e.sha.slice(0, 12)} failed: ${first.length > 120 ? `${first.slice(0, 120)}…` : first}`;
+    }
   }
 }
 

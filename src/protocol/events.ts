@@ -26,6 +26,12 @@ export const HarnessEvent = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("board.updated"), name: z.string(), by: z.string() }),
   /** The harness nudged a watcher role (coordinator) to run a coordination round. */
   z.object({ ...base, type: z.literal("watch.wake"), role: z.string(), reason: z.enum(["messages", "minutes", "quiet", "retry"]), pending: z.number() }),
+  /** A live preview of a commit (full sha) answers on its port — shared by every card that shows that sha. */
+  z.object({ ...base, type: z.literal("preview.started"), sha: z.string(), port: z.number() }),
+  /** idle: nobody looked for idleMinutes · full: made room for another · down: harness stopping · pruned: no board references the sha. */
+  z.object({ ...base, type: z.literal("preview.stopped"), sha: z.string(), reason: z.enum(["idle", "full", "down", "pruned"]) }),
+  /** A preview could not start or its program died; `detail` says why (the log tail is in the board's status). */
+  z.object({ ...base, type: z.literal("preview.failed"), sha: z.string(), detail: z.string() }),
 ]);
 export type HarnessEvent = z.infer<typeof HarnessEvent>;
 export type HarnessEventType = HarnessEvent["type"];

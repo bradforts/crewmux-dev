@@ -401,3 +401,83 @@ describe.skipIf(!hasTmux)("e2e: native CLIs in tmux, talking through the harness
     expect(store.latestRunId()).toBe(harness.runId);
   });
 });
+
+// No tmux needed: the board page's "show preview" is a POST to the harness's HTTP server.
+describe("e2e: live before/after previews of a board card, served by the harness", () => {
+  const APP = resolve(import.meta.dirname, "fixtures/preview-app.mjs");
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  let root: string;
+  let harness: Harness | undefined;
+
+  afterAll(async () => {
+    await harness?.stop(); // only set while the test has not stopped it itself (it failed midway)
+  });
+
+  it("POST starts both commits; each serves its own version; harness.stop() leaves nothing listening", { timeout: 60000 }, async () => {
+    root = mkdtempSync(join(tmpdir(), "harness-e2e-preview-"));
+    git(root, "init", "-q", "-b", "main");
+    mkdirSync(join(root, ".crewmux/agents"), { recursive: true });
+    writeFileSync(join(root, ".crewmux/.gitignore"), "state/\n");
+    writeFileSync(join(root, ".crewmux/config.yaml"), `version: 1\nproject: e2e-preview\npreview:\n  command: "node ${APP}"\n`);
+    writeFileSync(join(root, ".crewmux/roles.yaml"), "roles: {}\n");
+    writeFileSync(join(root, ".crewmux/policy.yaml"), "paths: { deny: [] }\n");
+    const commit = (marker: string) => {
+      writeFileSync(join(root, "marker.txt"), `${marker}\n`);
+      git(root, "add", ".");
+      git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", marker);
+      return git(root, "rev-parse", "HEAD");
+    };
+    const before = commit("before-v1");
+    const after = commit("after-v2");
+    // As update_board stores it once the harness resolved the refs: full shas.
+    const card = (sides: { before?: string; after?: string }) => ({
+      id: "login", title: "Login page", status: "done",
+      preview: { changes: [{ kind: "changed", text: "new button" }], path: "/", ...sides },
+    });
+    const writeBoard = (sides: { before?: string; after?: string }) => {
+      mkdirSync(join(root, ".crewmux/state/boards"), { recursive: true });
+      writeFileSync(join(root, ".crewmux/state/boards/review.json"), JSON.stringify({
+        name: "review", updatedAt: Date.now(), updatedBy: "coder", layout: "checklist", title: "Review",
+        kpis: [], edges: [], columns: [{ id: "c", title: "Done", cards: [card(sides)] }],
+      }));
+    };
+    writeBoard({ before, after });
+
+    const events: HarnessEvent[] = [];
+    harness = new Harness(loadConfig(root), { tmuxSession: "crewmux-e2e-preview-unused" });
+    harness.bus.subscribe((e) => events.push(e));
+    await harness.start();
+    const token = JSON.parse(readFileSync(join(root, ".crewmux/state/board-view.json"), "utf8")).token as string;
+    const url = new URL(harness.boardUrl("review"));
+    const api = `${url.origin}/board/review/preview/login?t=${token}`;
+
+    type Side = { state: string; url?: string; log?: string };
+    const first = (await (await fetch(api, { method: "POST" })).json()) as { before: Side; after: Side };
+    expect([first.before.state, first.after.state]).toEqual(["starting", "starting"]);
+    let status = first;
+    await waitFor("both previews ready", async () => {
+      status = (await (await fetch(api)).json()) as { before: Side; after: Side };
+      if (status.before.state === "failed" || status.after.state === "failed") throw new Error(JSON.stringify(status));
+      return status.before.state === "ready" && status.after.state === "ready";
+    }, 30000);
+    expect(await (await fetch(status.before.url!)).text()).toBe("app before-v1");
+    expect(await (await fetch(status.after.url!)).text()).toBe("app after-v2");
+    const ports = [status.before.url!, status.after.url!].map((u) => Number(new URL(u).port));
+    expect(events.filter((e) => e.type === "preview.started").map((e) => e.type === "preview.started" && e.sha).sort()).toEqual([before, after].sort());
+
+    // A board update that no longer shows "before" prunes its preview.
+    writeBoard({ after });
+    harness.bus.publish({ type: "board.updated", runId: harness.runId, name: "review", by: "coder" });
+    const refuses = (port: number) => fetch(`http://127.0.0.1:${port}/`).then(() => false, () => true);
+    await waitFor("unreferenced preview pruned", () => refuses(ports[0]!), 10000);
+    expect(events).toContainEqual(expect.objectContaining({ type: "preview.stopped", sha: before, reason: "pruned" }));
+    expect(await refuses(ports[1]!)).toBe(false);
+
+    const h = harness;
+    harness = undefined;
+    await h.stop();
+    for (const p of ports) expect(await refuses(p)).toBe(true);
+    expect(events).toContainEqual(expect.objectContaining({ type: "preview.stopped", sha: after, reason: "down" }));
+    expect(git(root, "worktree", "list").split("\n")).toHaveLength(1);
+  });
+});

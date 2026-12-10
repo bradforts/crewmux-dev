@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { PreviewConfig } from "../src/config/schema.js";
-import { PreviewManager, type PreviewEvent } from "../src/runtime/previews.js";
+import { describe as describeEvent } from "../src/runtime/harness.js";
+import { PreviewManager, referencedShas, type PreviewEvent } from "../src/runtime/previews.js";
+import type { Board, BoardCard, HarnessEvent } from "../src/protocol/index.js";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/preview-app.mjs", import.meta.url));
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -258,6 +260,24 @@ describe("PreviewManager", () => {
     expect(await refuses(a.port!)).toBe(true);
   }, 30_000);
 
+  it("stopAll also waits for a program a full eviction is still stopping", async () => {
+    const { root, agentDir, one, two, three } = makeRepo();
+    const c = clock();
+    // In one's group only: a member that ignores SIGTERM keeps it alive for the kill grace period.
+    const tag = `sleep ${3000 + Math.floor(Math.random() * 5000)}.75`;
+    const command = `if [ {sha} = ${one.slice(0, 12)} ]; then trap '' TERM; ${tag} >/dev/null 2>&1 & fi; exec node ${FIXTURE}`;
+    const m = manager(root, agentDir, { command, maxRunning: 2 }, undefined, c.now);
+    m.start(one);
+    m.start(two);
+    await Promise.all([m.whenSettled(one), m.whenSettled(two)]);
+    await waitFor(() => procs(tag).length > 0, 5_000);
+    c.advance(2 * MIN);
+    m.touch(two);
+    m.start(three); // evicts one ("full") without waiting for it
+    await m.stopAll();
+    expect(procs(tag)).toEqual([]);
+  }, 30_000);
+
   it("stopAll stops everything and removes the worktrees", async () => {
     const { root, agentDir, one, two } = makeRepo();
     const events: PreviewEvent[] = [];
@@ -333,4 +353,39 @@ describe("PreviewManager", () => {
     await m.stopAll();
     expect(await refuses(svcPort)).toBe(true);
   }, 30_000);
+});
+
+describe("previews in the harness (pure parts)", () => {
+  const board = (name: string, cards: BoardCard[]): Board =>
+    ({ name, updatedAt: 1, title: name, kpis: [], edges: [], columns: [{ id: "c", title: "C", cards }] }) as Board;
+  const A = "a".repeat(40);
+  const B = "b".repeat(40);
+  const C = "c".repeat(40);
+
+  it("referencedShas collects before/after of every card on every board", () => {
+    const boards = [
+      board("one", [
+        { id: "x", title: "x", status: "done", preview: { changes: [{ kind: "new", text: "t" }], before: A, after: B, path: "/" } },
+        { id: "plain", title: "no preview", status: "todo" },
+      ]),
+      board("two", [{ id: "y", title: "y", status: "done", preview: { changes: [{ kind: "changed", text: "t" }], after: C, path: "/" } }]),
+    ];
+    expect(referencedShas(boards)).toEqual(new Set([A, B, C]));
+  });
+
+  it("describe prints preview events", () => {
+    const base = { id: "e", ts: 0, runId: "r" };
+    const lines = ([
+      { ...base, type: "preview.started", sha: A, port: 4321 },
+      { ...base, type: "preview.stopped", sha: B, reason: "pruned" },
+      { ...base, type: "preview.failed", sha: C, detail: "program exited (code 1)\nmore" },
+    ] as HarnessEvent[]).map(describeEvent);
+    for (const [i, sha] of [A, B, C].entries()) {
+      expect(lines[i]).toContain(sha.slice(0, 12));
+      expect(lines[i]).not.toContain("\n");
+    }
+    expect(lines[0]).toContain("4321");
+    expect(lines[1]).toContain("pruned");
+    expect(lines[2]).toContain("program exited (code 1)");
+  });
 });

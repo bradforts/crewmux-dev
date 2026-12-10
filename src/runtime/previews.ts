@@ -4,7 +4,22 @@ import { connect, createServer } from "node:net";
 import { dirname, join } from "node:path";
 import type { PreviewAccess, PreviewState, PreviewStatus } from "../bridge/tools.js";
 import type { PreviewConfig } from "../config/schema.js";
+import type { Board } from "../protocol/index.js";
 import { git } from "../workspace/git.js";
+
+/** Every before/after sha of every card on these boards: what prune keeps. */
+export function referencedShas(boards: Board[]): Set<string> {
+  const shas = new Set<string>();
+  for (const b of boards) {
+    for (const col of b.columns) {
+      for (const card of col.cards) {
+        if (card.preview?.before) shas.add(card.preview.before);
+        if (card.preview?.after) shas.add(card.preview.after);
+      }
+    }
+  }
+  return shas;
+}
 
 export type PreviewEvent =
   | { type: "preview.started"; sha: string; port: number }
@@ -69,6 +84,8 @@ export class PreviewManager implements PreviewAccess {
   private serviceChild?: ChildProcess;
   /** Bumped by stopAll, so a service start already under way does not spawn afterwards. */
   private epoch = 0;
+  /** Stops makeRoom started without waiting; stopAll waits for them too. */
+  private readonly evicting = new Set<Promise<void>>();
 
   constructor(private readonly opts: PreviewManagerOptions) {
     this.dir = join(opts.agentDir, "state", "previews");
@@ -140,7 +157,7 @@ export class PreviewManager implements PreviewAccess {
     this.service = undefined;
     const all = [...this.entries.values()];
     this.entries.clear();
-    await Promise.all([...all.map((e) => this.stop(e, "down")), killGroup(service?.pid)]);
+    await Promise.all([...all.map((e) => this.stop(e, "down")), killGroup(service?.pid), ...this.evicting]);
     await this.removeFiles(() => true, false);
   }
 
@@ -155,7 +172,11 @@ export class PreviewManager implements PreviewAccess {
     const now = this.now();
     const idle = live.filter((e) => now - e.lastTouched >= IN_USE_MS).sort((a, b) => a.lastTouched - b.lastTouched);
     if (idle.length < excess) return false;
-    for (const e of idle.slice(0, excess)) void this.stop(e, "full");
+    for (const e of idle.slice(0, excess)) {
+      const stopping = this.stop(e, "full");
+      this.evicting.add(stopping);
+      void stopping.catch(() => {}).finally(() => this.evicting.delete(stopping));
+    }
     return true;
   }
 
