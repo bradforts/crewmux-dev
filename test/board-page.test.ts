@@ -742,6 +742,29 @@ describe("board page: pointing and pins", () => {
     expect(pins(t.doc)).toHaveLength(1);
   });
 
+  it("the After frame is told the pin list after a pick, after a removal and on frame load; hovering a row flashes it", async () => {
+    const t = await openChanges();
+    const after = t.frame("after");
+    const source = after.stub!.win;
+    const pinPosts = () => after.stub!.posts.filter((p) => (p.msg as { crewmux: string }).crewmux === "pins");
+    const sel = (n: number) => `form > button:nth-child(${n})`;
+    message(t.win, { data: picked(1), origin: AFTER, source });
+    message(t.win, { data: picked(2), origin: AFTER, source });
+    await settle();
+    expect(pinPosts().at(-1)).toEqual({ msg: { crewmux: "pins", pins: [{ n: 1, selector: sel(1) }, { n: 2, selector: sel(2) }] }, origin: AFTER });
+    (pins(t.doc)[0]!.querySelector("button") as unknown as HTMLElement).click();
+    await settle();
+    expect(pinPosts().at(-1)).toEqual({ msg: { crewmux: "pins", pins: [{ n: 1, selector: sel(2) }] }, origin: AFTER });
+    const before = pinPosts().length;
+    after.el!.dispatchEvent(new t.win.Event("load") as never);
+    await settle();
+    expect(pinPosts().length).toBe(before + 1);
+    expect(pinPosts().at(-1)!.msg).toEqual({ crewmux: "pins", pins: [{ n: 1, selector: sel(2) }] });
+    pins(t.doc)[0]!.dispatchEvent(new t.win.MouseEvent("mouseenter") as never);
+    expect(after.stub!.posts.at(-1)).toEqual({ msg: { crewmux: "flash", n: 1 }, origin: AFTER });
+    expect(t.frame("before").stub?.posts ?? []).toEqual([]);
+  });
+
   it("at most 8 pins", async () => {
     const t = await openChanges();
     const source = t.frame("after").stub!.win;

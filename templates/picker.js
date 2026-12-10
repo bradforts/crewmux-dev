@@ -76,9 +76,75 @@
     document.removeEventListener("click", onClick, true);
     document.removeEventListener("keydown", onKey, true);
   }
+  // Numbered pins drawn over the page: one badge per listed selector that still matches an element.
+  var pins = [];
+  var badges = [];
+  var timer = 0;
+  function clearBadges() {
+    for (var i = 0; i < badges.length; i++) if (badges[i].parentNode) badges[i].parentNode.removeChild(badges[i]);
+    badges = [];
+  }
+  function elFor(selector) {
+    try {
+      return typeof selector === "string" ? document.querySelector(selector) : null;
+    } catch (e) {
+      return null; // a selector the page no longer accepts
+    }
+  }
+  function drawPins() {
+    clearBadges();
+    var root = document.body || document.documentElement;
+    for (var i = 0; i < pins.length; i++) {
+      var el = elFor(pins[i].selector);
+      if (!el) continue;
+      var r = el.getBoundingClientRect();
+      var b = document.createElement("div");
+      b.setAttribute("data-crewmux-pin", String(pins[i].n));
+      b.textContent = String(pins[i].n);
+      b.style.cssText =
+        "position:absolute;z-index:2147483647;pointer-events:none;min-width:20px;height:20px;line-height:20px;padding:0 4px;box-sizing:border-box;" +
+        "border-radius:10px;background:#e5484d;color:#fff;font:700 12px/20px sans-serif;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.4);" +
+        "left:" + Math.max(0, r.left + window.scrollX - 8) + "px;top:" + Math.max(0, r.top + window.scrollY - 8) + "px";
+      root.appendChild(b);
+      badges.push(b);
+    }
+  }
+  function setPins(list) {
+    pins = [];
+    if (Array.isArray(list)) {
+      for (var i = 0; i < list.length && pins.length < 50; i++) {
+        var p = list[i];
+        if (p && typeof p.n === "number" && typeof p.selector === "string") pins.push({ n: p.n, selector: p.selector });
+      }
+    }
+    drawPins();
+    if (pins.length && !timer) timer = setInterval(drawPins, 600); // the page moves under the badges: follow it
+    else if (!pins.length && timer) { clearInterval(timer); timer = 0; }
+  }
+  function flash(n) {
+    for (var i = 0; i < pins.length; i++) {
+      if (pins[i].n !== n) continue;
+      var el = elFor(pins[i].selector);
+      if (!el) return;
+      var o = el.style.outline;
+      var off = el.style.outlineOffset;
+      el.style.outline = "3px solid #e5484d";
+      el.style.outlineOffset = "2px";
+      if (el.scrollIntoView) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+      setTimeout(function () {
+        el.style.outline = o;
+        el.style.outlineOffset = off;
+      }, 900);
+      return;
+    }
+  }
   window.addEventListener("message", function (ev) {
-    if (ev.source !== window.parent || !ev.data || ev.data.crewmux !== "pick") return;
-    if (ev.data.on) start();
-    else stop();
+    if (ev.source !== window.parent || !ev.data) return;
+    var d = ev.data;
+    if (d.crewmux === "pick") {
+      if (d.on) start();
+      else stop();
+    } else if (d.crewmux === "pins") setPins(d.pins);
+    else if (d.crewmux === "flash" && typeof d.n === "number") flash(d.n);
   });
 })();

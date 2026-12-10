@@ -546,7 +546,7 @@ function paintPane(pane, side, p) {
     make = () => {
       const fr = h("iframe", { src: url, title: `${SIDES[side].label}: ${url}` });
       // the picker script only starts listening once the page has loaded: tell it again then
-      if (side === "after") fr.addEventListener("load", () => { if (pv) { pv.posted = null; syncPins(); } });
+      if (side === "after") fr.addEventListener("load", () => { if (pv) { pv.posted = null; syncPins(); postPins(); } });
       return [fr];
     };
   } else if (st && st.state === "ready" && url) {
@@ -790,6 +790,15 @@ function postPick(on) {
   try { f.contentWindow.postMessage({ crewmux: "pick", on }, origin); if (on) pv.posted = f; } catch { /* the frame went away */ }
 }
 
+/** Tell the After frame which elements carry which numbers, so it can draw them on the page. */
+function postToAfter(msg) {
+  const f = afterFrame();
+  const origin = f && frameOrigin(f);
+  if (!f || !f.contentWindow || !origin || origin === "null") return;
+  try { f.contentWindow.postMessage(msg, origin); } catch { /* the frame went away */ }
+}
+const postPins = () => postToAfter({ crewmux: "pins", pins: pv.pins.map((x, i) => ({ n: i + 1, selector: x.selector })) });
+
 function buildPinBox(p) {
   const toggle = h("button", { type: "button", class: "ptoggle", text: "ชี้จุด" });
   toggle.addEventListener("click", () => {
@@ -819,8 +828,10 @@ function renderPinRows() {
     note.value = x.note;
     note.addEventListener("input", () => { x.note = note.value; });
     const del = h("button", { type: "button", class: "pdel", text: "✕", "aria-label": `ลบจุด ${i + 1}` });
-    del.addEventListener("click", () => { pv.pins.splice(i, 1); ui.hintMsg = ""; renderPinRows(); syncPins(); });
-    return h("div", { class: "pin" }, h("b", { text: String(i + 1) }), h("span", { class: "pt", text: `<${x.tag}> "${x.text}"` }), note, del);
+    del.addEventListener("click", () => { pv.pins.splice(i, 1); ui.hintMsg = ""; renderPinRows(); syncPins(); postPins(); });
+    const row = h("div", { class: "pin" }, h("b", { text: String(i + 1) }), h("span", { class: "pt", text: `<${x.tag}> "${x.text}"` }), note, del);
+    row.addEventListener("mouseenter", () => postToAfter({ crewmux: "flash", n: i + 1 }));
+    return row;
   }));
 }
 
@@ -854,6 +865,7 @@ function addPin(d) {
   ui.hintMsg = "";
   renderPinRows();
   syncPins();
+  postPins();
 }
 
 /** Only the After frame, at the origin it was created with, may talk to the page; everything else is ignored. */
