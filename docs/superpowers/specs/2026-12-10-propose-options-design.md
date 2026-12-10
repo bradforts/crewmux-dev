@@ -1,6 +1,6 @@
 # Propose options, wait for the human's pick — design
 
-Status: draft for approval · 2026-12-10 · branch `feat/coordinator-role` · local commits only, never pushed.
+Status: approved 2026-12-10 · 2026-12-10 · branch `feat/coordinator-role` · local commits only, never pushed.
 
 ## 1. Intent
 
@@ -24,7 +24,8 @@ without having to describe every option up front.
 Goals
 - Option proposals with live previews of every option (decided: "ข — real versions of every option").
 - Which items get options: **the planner decides** (items with a visible choice: look, flow, approach);
-  the human can force it with `🎨` on a plan item and forbid it with `(no options)`.
+  the human can force it with `(ให้เลือก)` / `(options)` on a plan item and forbid it with
+  `(ไม่ต้องถาม)` / `(no options)` — words, not symbols (decided) — or just tell the planner in words.
 - Answering from the board page; the answer reaches the asking agent at once.
 - Pointing at elements of the live preview (decided: "ข — a picker inside the preview").
 - The team keeps working on unrelated items while a proposal waits.
@@ -156,16 +157,18 @@ ask_user {
 
 ### 5.6 Roles and prompts
 
-- **Planner**: when writing `plan.md`, mark items that have a visible choice with `🎨`; never mark one
-  that has `(no options)`; keep the human's marks. The plan board shows `🎨` as a tag.
-- **Coder**: for an item marked `🎨`:
+- **Planner**: when writing `plan.md`, mark items that have a visible choice with `(ให้เลือก)`; never mark one
+  that has `(ไม่ต้องถาม)` / `(no options)`. When the human says in words which items to propose or not, write
+  the mark for them; marks that came from the human are never changed by the planner. The plan board shows
+  the mark as a tag. Both Thai and English marks are recognised everywhere.
+- **Coder**: for an item marked `(ให้เลือก)` / `(options)`:
   1. note `base` = `git rev-parse HEAD`; build each option on its own branch
      `option/<item-slug>/<a|b|c>` from `base`, one commit each; return to the working branch;
   2. `ask_user` with the options; continue with items that do not depend on this one;
   3. on the answer: pick → merge or cherry-pick that option onto the working branch; apply requested
      changes (pins tell where); commit; send a 1-option proposal of the result; redo → build new options;
   4. on approve: the item is done; delete its `option/…` branches.
-  Items without `🎨` work as today.
+  Items without the mark work as today.
 - **Coordinator**: an item with an open proposal is `blocked` "⏸ waiting for you" on `progress`;
   decisions (picked option, approval) go into the `Decisions` column.
 
@@ -183,7 +186,7 @@ ask_user {
   same risks as today). The `ask_user` description changes: plain question → end your turn;
   proposal → continue with work that does not depend on it.
 - **`item` matching** for supersede and for the ⏸ marker: trim, lowercase, collapse spaces, drop
-  emoji, `(no options)`, backticks and a leading checkbox. A miss only leaves an older proposal open;
+  emoji, the marks `(ให้เลือก)` `(options)` `(ไม่ต้องถาม)` `(no options)`, backticks and a leading checkbox. A miss only leaves an older proposal open;
   the human can still answer or ignore it.
 - **Building options** without disturbing the coder's own checkout (or its `agent/<runId>/<role>`
   worktree): per option, `git worktree add -b option/<slug>/<id> <tmp> <base>`, build, commit, then
@@ -207,7 +210,8 @@ ask_user {
 ## 7. Calls I made (not discussed with the human)
 
 - 2–3 options per proposal; at most 8 pins per answer.
-- `(no options)` as the "never propose options" mark.
+- Planner marks its own `(ให้เลือก)` and does not touch the human's; how it tells them apart is the builder's
+  call (e.g. the planner records which marks it was told to write).
 - Proposals close on answer / supersede / asker exit, not on "asker said anything".
 - The view token gains the right to answer proposals (local only, same-origin POST).
 - Option branches named `option/<item-slug>/<id>`, deleted after approval.
