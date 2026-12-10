@@ -299,6 +299,33 @@ describe("harness MCP bridge", () => {
     expect(bad.isError).toBe(true);
     expect(bad.text).toContain("nope");
     expect(stored.size).toBe(0);
+    expect(bad.text).toContain('card "a"');
+    await client.close();
+  });
+
+  it("update_board: each distinct ref is resolved once, at most 8 at a time", async () => {
+    const client = await connect(server.issueToken(identity("s_planner", "planner", "claude")));
+    const refs = Array.from({ length: 30 }, (_, i) => `r${i}`);
+    const cards = refs.map((r, i) => ({
+      id: `k${i}`, title: "t", status: "done",
+      preview: { changes: [{ kind: "new", text: "x" }], before: "base", after: r }, // "base" on every card
+    }));
+    const asked: string[] = [];
+    let inFlight = 0;
+    let most = 0;
+    bridgeDeps.resolveCommit = async (ref) => {
+      asked.push(ref);
+      most = Math.max(most, ++inFlight);
+      await new Promise((r) => setTimeout(r, 5));
+      inFlight--;
+      return ref.padEnd(40, "0");
+    };
+    const res = await call(client, "update_board", { name: "many", board: { ...plan, layout: "checklist", edges: [], columns: [{ id: "c", title: "c", cards }] } });
+    expect(res.isError, res.text).toBe(false);
+    expect(asked.filter((r) => r === "base")).toHaveLength(1);
+    expect(asked).toHaveLength(31);
+    expect(most).toBeLessThanOrEqual(8);
+    expect(stored.get("many")!.columns[0]!.cards[7]!.preview).toMatchObject({ before: "base".padEnd(40, "0"), after: "r7".padEnd(40, "0") });
     await client.close();
   });
 
@@ -463,6 +490,7 @@ describe("harness MCP bridge", () => {
             return sha === BEFORE ? { state: "ready", port: 4001, framable: true } : undefined;
           },
           touch: (sha) => void previewCalls.push(`touch ${sha}`),
+          release: (sha) => void previewCalls.push(`release ${sha}`),
         };
       });
 
@@ -491,6 +519,7 @@ describe("harness MCP bridge", () => {
           },
           status: () => ({ state: "ready", port: 4003 }),
           touch: () => {},
+          release: () => {},
         };
         const half = await (await get(route("half", "k1"))).json();
         expect(half).toEqual({ before: { state: "none" }, after: { state: "ready", url: "http://127.0.0.1:4003/app" } });
@@ -515,6 +544,18 @@ describe("harness MCP bridge", () => {
         const res = await get(route("pv", "k1"));
         expect(res.status).toBe(404);
         expect((await res.json()).error).toBe("live preview not configured — add a preview block to .crewmux/config.yaml (docs/usage.md)");
+      });
+
+      it("preview: DELETE releases both commits of the card (204); unknown card 404; wrong token 401", async () => {
+        const del = (path: string) => fetch(`${origin()}${path}`, { method: "DELETE" });
+        const res = await del(route("pv", "k1"));
+        expect(res.status).toBe(204);
+        expect(await res.text()).toBe("");
+        expect(previewCalls.sort()).toEqual([`release ${BEFORE}`, `release ${AFTER}`]);
+        previewCalls = [];
+        for (const path of [route("pv", "nope"), route("pv", "plain"), route("other", "k1")]) expect((await del(path)).status, path).toBe(404);
+        expect((await del(route("pv", "k1", "nope"))).status).toBe(401);
+        expect(previewCalls).toEqual([]);
       });
 
       it("board page CSP allows framing loopback programs only", async () => {

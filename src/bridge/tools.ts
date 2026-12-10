@@ -90,6 +90,8 @@ export interface PreviewAccess {
   status(sha: string): PreviewStatus | undefined;
   /** Marks the preview as being looked at (idle tracking). */
   touch(sha: string): void;
+  /** No board tab shows it any more: not in use, so it may make room for another. It keeps running. */
+  release(sha: string): void;
 }
 
 export interface BridgeDeps {
@@ -113,6 +115,23 @@ export interface BridgeDeps {
 }
 
 export class ToolError extends Error {}
+
+/** Most `git rev-parse` calls one update_board runs at once. */
+const RESOLVE_CONCURRENCY = 8;
+
+/** `fn` over every item, at most `limit` running at once; results in input order. */
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
 
 /** Input schemas (zod raw shapes) — shared by the MCP server and by tests. */
 export const TOOL_INPUTS = {
@@ -256,23 +275,29 @@ export function createToolHandlers(deps: BridgeDeps, caller: CallerIdentity) {
       }
       // updatedBy comes from the session token, updatedAt from the harness clock — never from arguments.
       let content = input.board;
-      const resolve = deps.resolveCommit;
-      if (resolve) {
-        content = { ...content, columns: await Promise.all(content.columns.map(async (col) => ({
+      if (deps.resolveCommit) {
+        // Each distinct ref once (one card's "after" is often the next card's "before"), 8 git calls at a time.
+        const refs = new Set<string>();
+        for (const col of content.columns) {
+          for (const card of col.cards) for (const ref of [card.preview?.before, card.preview?.after]) if (ref !== undefined) refs.add(ref);
+        }
+        const shas = await mapLimit([...refs], RESOLVE_CONCURRENCY, deps.resolveCommit);
+        const resolved = new Map([...refs].map((ref, i) => [ref, shas[i]]));
+        content = { ...content, columns: content.columns.map((col) => ({
           ...col,
-          cards: await Promise.all(col.cards.map(async (card) => {
+          cards: col.cards.map((card) => {
             if (!card.preview) return card;
             const preview = { ...card.preview };
             for (const side of ["before", "after"] as const) {
               const ref = preview[side];
               if (ref === undefined) continue;
-              const sha = await resolve(ref);
+              const sha = resolved.get(ref);
               if (!sha) throw new ToolError(`card "${card.id}": "${ref}" is not a commit in this repository`);
               preview[side] = sha;
             }
             return { ...card, preview };
-          })),
-        }))) };
+          }),
+        })) };
       }
       const board: Board = { ...content, name: input.name, updatedAt: (deps.now ?? Date.now)(), updatedBy: caller.role };
       deps.boards.put(board);

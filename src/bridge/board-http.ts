@@ -9,7 +9,7 @@ import type { BoardAccess, PreviewAccess, PreviewStatus } from "./tools.js";
  *   GET /board              → list page          GET /board.json        → list data
  *   GET /board/<name>       → board page         GET /board/<name>.json → board data
  *
- *   GET|POST /board/<name>/preview/<cardId> → live preview status / start (JSON, see servePreview)
+ *   GET|POST|DELETE /board/<name>/preview/<cardId> → live preview status / start / release (see servePreview)
  *
  * Every route needs ?t=<view token>. The page passes its own ?t= on to the JSON fetch.
  * Returns false when the path is not a board route (the caller answers 404 / handles /mcp).
@@ -27,8 +27,9 @@ export function handleBoardRequest(req: IncomingMessage, res: ServerResponse, bo
   };
   const error = (status: number, message: string): void => send(status, "application/json", JSON.stringify({ error: message }));
   if (pv) {
-    if (req.method !== "GET" && req.method !== "POST") error(405, "previews: GET (status) or POST (start) only");
-    else servePreview(url, safeDecode(pv[1]!), safeDecode(pv[2]!), req.method === "POST", boards, send, error);
+    const method = req.method;
+    if (method !== "GET" && method !== "POST" && method !== "DELETE") error(405, "previews: GET (status), POST (start) or DELETE (release) only");
+    else servePreview(url, safeDecode(pv[1]!), safeDecode(pv[2]!), method, boards, send, error, () => res.writeHead(204, common).end());
     return true;
   }
   if (req.method !== "GET" && req.method !== "HEAD") {
@@ -67,13 +68,16 @@ type SideStatus = { state: "none" | PreviewStatus["state"]; url?: string; log?: 
 
 /**
  * POST starts both commits of the card; GET reports them and marks them as watched. GET never calls
- * start(): that would retry a failed program on every poll. The "before" side is served on
- * localhost and the "after" side on 127.0.0.1 so the two frames are different origins.
+ * start(): that would retry a failed program on every poll. DELETE (the page closed the card)
+ * releases both: no longer in use, so they may make room for another card; they keep running.
+ * The "before" side is served on localhost and the "after" side on 127.0.0.1 so the two frames are
+ * different origins.
  */
 function servePreview(
-  url: URL, name: string, cardId: string, start: boolean, boards: BoardAccess | undefined,
+  url: URL, name: string, cardId: string, method: "GET" | "POST" | "DELETE", boards: BoardAccess | undefined,
   send: (status: number, type: string, body: string, extra?: Record<string, string>) => void,
   error: (status: number, message: string) => void,
+  noContent: () => void,
 ): void {
   if (!boards) return error(404, "boards are not enabled");
   if (!tokenMatches(url.searchParams.get("t"), boards.viewToken)) {
@@ -86,7 +90,12 @@ function servePreview(
   if (!board) return error(404, `no board named "${name}"`);
   const preview = board.columns.flatMap((c) => c.cards).find((c) => c.id === cardId)?.preview;
   if (!preview) return error(404, `no card "${cardId}" with a preview on board "${name}"`);
+  if (method === "DELETE") {
+    for (const sha of [preview.before, preview.after]) if (sha) previews.release(sha);
+    return noContent();
+  }
   const path = preview.path ?? "/";
+  const start = method === "POST";
   const body = {
     before: side(previews, preview.before, "localhost", path, start),
     after: side(previews, preview.after, "127.0.0.1", path, start),
