@@ -4,6 +4,7 @@ import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { AGENT_DIR, findAgentDir, loadConfig, type LoadedConfig } from "./config/load.js";
+import { previewEnvWarnings } from "./config/schema.js";
 import { Harness } from "./runtime/harness.js";
 import { effectiveCli } from "./agents/presets.js";
 import * as tmux from "./terminal/tmux.js";
@@ -91,6 +92,12 @@ function doctor(): boolean {
     const def = cfg.agents.get(id)!;
     const bin = effectiveCli(def).command ?? def.kind;
     check(onPath(bin), `agent "${id}" (${def.kind}) → ${bin}`);
+  }
+  const preview = cfg.project.preview;
+  if (preview) {
+    const warnings = previewEnvWarnings(preview.env);
+    for (const w of warnings) console.log(`! preview.env: ${w}`);
+    if (!warnings.length) console.log("✓ preview configured");
   }
   return ok;
 }

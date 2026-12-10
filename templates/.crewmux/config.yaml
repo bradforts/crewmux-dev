@@ -4,3 +4,18 @@ baseBranch: main
 isolation: shared          # shared: all agents in the repo root · worktree: one git worktree per role
 delivery:
   pasteDelayMs: 300        # pause between pasting a message and pressing Enter
+
+# Live before/after previews on boards. Uncomment and adapt to enable.
+# preview:
+#   command: "node_modules/.bin/tsx server/index.ts"   # run in each version's worktree; placeholders {port} {sha} {servicePort}
+#   ready: "/"               # path polled until HTTP < 500 (timeout 90 s)
+#   env:                     # the ONLY env the program gets, besides PATH, HOME, PORT, NODE_ENV
+#     MONGODB_URI: "mongodb://127.0.0.1:{servicePort}"
+#     MONGODB_DB: "preview_{sha}"
+#   share: [node_modules]    # symlinked from the project root into each worktree
+#   setup: "npm ci"          # optional: run once per worktree INSTEAD of share
+#   service:                 # optional throwaway backing service, started once per harness run
+#     command: "node .crewmux/preview-mongo.mjs {servicePort}"
+#     ready: "tcp"
+#   idleMinutes: 10          # stop a preview nobody looked at for this long
+#   maxRunning: 4            # most programs running at once (min 2)

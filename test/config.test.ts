@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadSections, searchSections } from "../src/bridge/guide.js";
 import { buildRolePrompt, loadConfig } from "../src/config/load.js";
+import { ProjectConfig, previewEnvWarnings } from "../src/config/schema.js";
 
 const TEMPLATE = resolve(import.meta.dirname, "../templates/.crewmux");
 const scaffold = () => {
@@ -85,5 +86,38 @@ describe("roles.yaml watch", () => {
     const root2 = withRoles(`roles:\n  coordinator: { agent: claude, watch: { minutes: 1.5 } }\n  planner: { agent: claude }\n  coder: { agent: codex }\n  reviewer: { agent: claude }\n`);
     expect(() => loadConfig(root)).toThrow(/messages/);
     expect(() => loadConfig(root2)).toThrow(/minutes/);
+  });
+});
+
+describe("preview config", () => {
+  const base = { version: 1, project: "p" };
+  const preview = (p: object) => ProjectConfig.safeParse({ ...base, preview: p });
+
+  it("preview block: defaults", () => {
+    const r = ProjectConfig.parse({ ...base, preview: { command: "node server.js" } }).preview!;
+    expect(r.command).toBe("node server.js");
+    expect(r.ready).toBe("/");
+    expect(r.env).toEqual({});
+    expect(r.share).toEqual(["node_modules"]);
+    expect(r.idleMinutes).toBe(10);
+    expect(r.maxRunning).toBe(4);
+    expect(r.setup).toBeUndefined();
+    expect(ProjectConfig.parse(base).preview).toBeUndefined();
+  });
+
+  it("preview block: rejects share escaping the root and maxRunning < 2", () => {
+    expect(preview({ command: "x", share: ["../x"] }).success).toBe(false);
+    expect(preview({ command: "x", share: ["/abs"] }).success).toBe(false);
+    expect(preview({ command: "x", maxRunning: 1 }).success).toBe(false);
+    expect(preview({ command: "x", service: { command: "y" } }).data?.preview?.service?.ready).toBe("tcp");
+  });
+
+  it("previewEnvWarnings flags non-loopback hosts and secret-looking names", () => {
+    expect(previewEnvWarnings({ MONGODB_URI: "mongodb://127.0.0.1:{servicePort}", DB: "preview_{sha}" })).toEqual([]);
+    expect(previewEnvWarnings({ A: "http://localhost:3000", B: "redis://[::1]:6379" })).toEqual([]);
+    const w = previewEnvWarnings({ MONGODB_URI: "mongodb+srv://prod.example.net/db" });
+    expect(w).toHaveLength(1);
+    expect(w[0]).toContain("MONGODB_URI");
+    for (const k of ["API_KEY", "LINE_TOKEN", "SHEET_SECRET"]) expect(previewEnvWarnings({ [k]: "x" })).toHaveLength(1);
   });
 });

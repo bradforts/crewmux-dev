@@ -1,6 +1,51 @@
 import { isAbsolute } from "node:path";
 import { z } from "zod";
 
+const relPath = (what: string) => z.string().min(1).refine((p) => !isAbsolute(p) && !p.startsWith("/") && !/^[A-Za-z]:/.test(p) && !p.replaceAll("\\", "/").split("/").includes(".."), {
+  message: `${what} must be a path relative to the project root that stays inside it (no leading / and no ..)`,
+});
+
+/** Live before/after previews: how to run the project from a commit checked out into its own worktree. */
+export const PreviewConfig = z.object({
+  /** Run in the version's worktree. Placeholders: {port}, {sha}, {servicePort}. */
+  command: z.string().min(1),
+  /** Path polled until HTTP < 500. */
+  ready: z.string().startsWith("/").default("/"),
+  /** The only env the program gets, besides PATH, HOME, PORT and NODE_ENV. */
+  env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "env names: letters, digits and _"), z.string()).default({}),
+  /** Paths symlinked from the project root into each worktree. */
+  share: z.array(relPath("preview.share entries")).default(["node_modules"]),
+  /** Run once per worktree instead of `share` (e.g. npm ci). */
+  setup: z.string().min(1).optional(),
+  /** Throwaway backing service, started once per harness run. */
+  service: z.object({
+    command: z.string().min(1),
+    ready: z.literal("tcp").default("tcp"),
+  }).optional(),
+  /** Stop a preview nobody looked at for this many minutes. */
+  idleMinutes: z.number().int().min(1).default(10),
+  /** Most programs running at once; the least recently viewed is stopped first. */
+  maxRunning: z.number().int().min(2).default(4),
+});
+export type PreviewConfig = z.infer<typeof PreviewConfig>;
+
+const LOOPBACK_HOST = /^(127\.|localhost$|\[::1\]$)/i;
+
+/** One line per `preview.env` entry that looks like a real host or a credential. Warn-only. */
+export function previewEnvWarnings(env: Record<string, string>): string[] {
+  const out: string[] = [];
+  for (const [name, value] of Object.entries(env)) {
+    const reasons: string[] = [];
+    for (const m of value.matchAll(/[A-Za-z][A-Za-z0-9+.-]*:\/\/(?:[^/@\s]*@)?(\[[^\]]*\]|[^/:\s?#]*)/g)) {
+      const host = m[1] ?? "";
+      if (!LOOPBACK_HOST.test(host) && !host.startsWith("{")) reasons.push(`points at non-loopback host "${host}"`);
+    }
+    if (/KEY|TOKEN|SECRET|PASSWORD/i.test(name)) reasons.push("name looks like a credential");
+    if (reasons.length) out.push(`${name} ${reasons.join(" and ")}; previews should only use throwaway services`);
+  }
+  return out;
+}
+
 /** .crewmux/config.yaml */
 export const ProjectConfig = z.object({
   version: z.literal(1),
@@ -27,6 +72,7 @@ export const ProjectConfig = z.object({
       message: "boards.plan must be a path relative to the project root that stays inside it (no leading / and no ..)",
     }).optional(),
   }).prefault({}),
+  preview: PreviewConfig.optional(),
 });
 export type ProjectConfig = z.infer<typeof ProjectConfig>;
 
