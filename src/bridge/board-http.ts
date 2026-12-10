@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { BoardName } from "../protocol/index.js";
-import type { BoardAccess } from "./tools.js";
+import type { BoardAccess, PreviewAccess, PreviewStatus } from "./tools.js";
 
 /**
  * Read-only board pages on the harness HTTP server (same 127.0.0.1 port as /mcp):
@@ -9,14 +9,16 @@ import type { BoardAccess } from "./tools.js";
  *   GET /board              → list page          GET /board.json        → list data
  *   GET /board/<name>       → board page         GET /board/<name>.json → board data
  *
+ *   GET|POST /board/<name>/preview/<cardId> → live preview status / start (JSON, see servePreview)
+ *
  * Every route needs ?t=<view token>. The page passes its own ?t= on to the JSON fetch.
  * Returns false when the path is not a board route (the caller answers 404 / handles /mcp).
  */
 export function handleBoardRequest(req: IncomingMessage, res: ServerResponse, boards: BoardAccess | undefined): boolean {
   const url = new URL(req.url ?? "/", "http://localhost");
-  const m = /^\/board(?:\/([^/]+?))?(\.json)?$/.exec(url.pathname);
-  if (!m) return false;
-  const [, name, json] = m;
+  const pv = /^\/board\/([^/]+)\/preview\/([^/]+)$/.exec(url.pathname);
+  const m = pv ? null : /^\/board(?:\/([^/]+?))?(\.json)?$/.exec(url.pathname);
+  if (!pv && !m) return false;
 
   // The token is in the URL: never let it leak through Referer, caches or a framing page.
   const common = { "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "x-frame-options": "DENY" };
@@ -24,11 +26,17 @@ export function handleBoardRequest(req: IncomingMessage, res: ServerResponse, bo
     res.writeHead(status, { ...common, "content-type": type, ...extra }).end(req.method === "HEAD" ? undefined : body);
   };
   const error = (status: number, message: string): void => send(status, "application/json", JSON.stringify({ error: message }));
+  if (pv) {
+    if (req.method !== "GET" && req.method !== "POST") error(405, "previews: GET (status) or POST (start) only");
+    else servePreview(url, safeDecode(pv[1]!), safeDecode(pv[2]!), req.method === "POST", boards, send, error);
+    return true;
+  }
   if (req.method !== "GET" && req.method !== "HEAD") {
     error(405, "boards are read-only: GET only");
     return true;
   }
 
+  const [, name, json] = m!;
   serve(url, name, Boolean(json), boards, send, error);
   return true;
 }
@@ -46,13 +54,73 @@ function serve(
   if (!json) {
     return send(200, "text/html; charset=utf-8", boards.page(), {
       // Inline script/style only; data comes from this origin. No external loads at all.
-      "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'",
+      "content-security-policy": "default-src 'none'; frame-src http://127.0.0.1:* http://localhost:*; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'",
     });
   }
   if (name === undefined) return send(200, "application/json", JSON.stringify({ boards: boards.list() }));
   const board = boards.get(name);
   if (!board) return error(404, `no board named "${name}"`);
   send(200, "application/json", JSON.stringify(board));
+}
+
+type SideStatus = { state: "none" | PreviewStatus["state"]; url?: string; log?: string; framable?: boolean };
+
+/**
+ * POST starts both commits of the card; GET reports them and marks them as watched. GET never calls
+ * start(): that would retry a failed program on every poll. The "before" side is served on
+ * localhost and the "after" side on 127.0.0.1 so the two frames are different origins.
+ */
+function servePreview(
+  url: URL, name: string, cardId: string, start: boolean, boards: BoardAccess | undefined,
+  send: (status: number, type: string, body: string, extra?: Record<string, string>) => void,
+  error: (status: number, message: string) => void,
+): void {
+  if (!boards) return error(404, "boards are not enabled");
+  if (!tokenMatches(url.searchParams.get("t"), boards.viewToken)) {
+    return error(401, "missing or wrong board token — open the board with `crewmux board` or Ctrl-b B");
+  }
+  const previews = boards.previews;
+  if (!previews) return error(404, "live preview not configured — add a preview block to .crewmux/config.yaml (docs/usage.md)");
+  if (!BoardName.safeParse(name).success) return error(404, "no such board");
+  const board = boards.get(name);
+  if (!board) return error(404, `no board named "${name}"`);
+  const preview = board.columns.flatMap((c) => c.cards).find((c) => c.id === cardId)?.preview;
+  if (!preview) return error(404, `no card "${cardId}" with a preview on board "${name}"`);
+  const path = preview.path ?? "/";
+  const body = {
+    before: side(previews, preview.before, "localhost", path, start),
+    after: side(previews, preview.after, "127.0.0.1", path, start),
+  };
+  send(200, "application/json", JSON.stringify(body));
+}
+
+function side(previews: PreviewAccess, sha: string | undefined, host: string, path: string, start: boolean): SideStatus {
+  if (!sha) return { state: "none" };
+  let st: PreviewStatus | undefined;
+  if (start) {
+    try {
+      st = previews.start(sha);
+    } catch (e) {
+      return { state: "failed", log: e instanceof Error ? e.message : String(e) };
+    }
+  } else {
+    st = previews.status(sha);
+    previews.touch(sha);
+  }
+  if (!st) return { state: "none" };
+  const out: SideStatus = { state: st.state };
+  if (st.port !== undefined) out.url = `http://${host}:${st.port}${path}`;
+  if (st.log !== undefined) out.log = st.log;
+  if (st.framable !== undefined) out.framable = st.framable;
+  return out;
+}
+
+function safeDecode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
 }
 
 function tokenMatches(given: string | null, expected: string): boolean {

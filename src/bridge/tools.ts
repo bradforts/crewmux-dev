@@ -33,6 +33,8 @@ export interface BoardAccess {
   get: (name: string) => Board | undefined;
   list: () => BoardSummary[];
   put: (board: Board) => void;
+  /** Live before/after previews of card commits; absent when the project configures none. */
+  previews?: PreviewAccess;
 }
 
 /** One message as read_messages shows it. `seq` is the feed's own 1-based counter. */

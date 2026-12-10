@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { HarnessMcpServer } from "../src/bridge/mcp-server.js";
-import { ToolError, type BoardAccess, type BridgeDeps, type CallerIdentity, type MessageAccess, type MessagePage } from "../src/bridge/tools.js";
+import { ToolError, type BoardAccess, type PreviewAccess, type BridgeDeps, type CallerIdentity, type MessageAccess, type MessagePage } from "../src/bridge/tools.js";
 import { EventBus } from "../src/core/event-bus.js";
 import { PathPolicy } from "../src/core/policy-engine.js";
 import { SessionRegistry } from "../src/core/session-registry.js";
@@ -21,6 +21,8 @@ let events: HarnessEvent[];
 let agentDir: string;
 let worktree: string;
 let stored: Map<string, Board>;
+let previewFake: PreviewAccess | undefined;
+let previewCalls: string[];
 let readCalls: { role: string; limit: number }[];
 const VIEW_TOKEN = "view-token-for-tests";
 const NOW = 1_758_000_000_000;
@@ -65,6 +67,8 @@ beforeEach(async () => {
   usageOf = new Map([["coder", { tokens: 180000, window: 258400 }]]);
   contextNotes = new Map();
   stored = new Map();
+  previewFake = undefined;
+  previewCalls = [];
   // In-memory stand-in for the runtime's board storage (the interface bridge is given).
   const boards: BoardAccess = {
     viewToken: VIEW_TOKEN,
@@ -72,6 +76,7 @@ beforeEach(async () => {
     get: (name) => (name === "team" ? { name: "team", updatedAt: NOW, title: "Team", kpis: [], columns: [{ id: "c", title: "c", cards: [] }], edges: [] } : stored.get(name)),
     list: () => [...stored.values()].map((b) => ({ name: b.name, title: b.title, source: "agent" as const, updatedAt: b.updatedAt })),
     put: (b) => void stored.set(b.name, b),
+    get previews() { return previewFake; },
   };
   const messageAccess: MessageAccess = {
     canRead: (r) => r === "coordinator",
@@ -424,6 +429,92 @@ describe("harness MCP bridge", () => {
       expect((await get(`/board/..%2Fprivate.json?t=${VIEW_TOKEN}`)).status).toBe(404);
       expect((await get(`/board/UPPER.json?t=${VIEW_TOKEN}`)).status).toBe(404);
       expect((await fetch(`${origin()}/board/team.json?t=${VIEW_TOKEN}`, { method: "POST", body: "{}" })).status).toBe(405);
+    });
+
+    describe("live previews", () => {
+      const BEFORE = "a".repeat(40);
+      const AFTER = "b".repeat(40);
+      const putBoard = (name: string, cards: Board["columns"][number]["cards"]) =>
+        stored.set(name, { name, updatedAt: NOW, title: name, kpis: [], columns: [{ id: "c", title: "c", cards }], edges: [] });
+      const previewCard = { id: "k1", title: "t", status: "active" as const, preview: { changes: [{ kind: "new" as const, text: "x" }], before: BEFORE, after: AFTER, path: "/app" } };
+      const route = (board: string, card: string, tok = VIEW_TOKEN) => `/board/${board}/preview/${card}?t=${tok}`;
+      beforeEach(() => {
+        putBoard("pv", [previewCard, { id: "plain", title: "p", status: "todo" as const }]);
+        putBoard("other", []);
+        previewFake = {
+          start: (sha) => {
+            previewCalls.push(`start ${sha}`);
+            return { state: "starting" };
+          },
+          status: (sha) => {
+            previewCalls.push(`status ${sha}`);
+            return sha === BEFORE ? { state: "ready", port: 4001, framable: true } : undefined;
+          },
+          touch: (sha) => void previewCalls.push(`touch ${sha}`),
+        };
+      });
+
+      it("preview: POST starts both commits of that card, GET reports and touches", async () => {
+        const post = await fetch(`${origin()}${route("pv", "k1")}`, { method: "POST" });
+        expect(post.status).toBe(200);
+        expect(await post.json()).toEqual({ before: { state: "starting" }, after: { state: "starting" } });
+        expect(previewCalls).toEqual([`start ${BEFORE}`, `start ${AFTER}`]);
+        previewCalls = [];
+        const res = await get(route("pv", "k1"));
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({
+          before: { state: "ready", url: "http://localhost:4001/app", framable: true },
+          after: { state: "none" },
+        });
+        expect(previewCalls.filter((c) => c.startsWith("touch")).sort()).toEqual([`touch ${BEFORE}`, `touch ${AFTER}`]);
+        expect(previewCalls.some((c) => c.startsWith("start"))).toBe(false);
+      });
+
+      it("preview: after side uses 127.0.0.1; a side without a ref is none; a throwing start is failed", async () => {
+        putBoard("half", [{ ...previewCard, preview: { ...previewCard.preview, before: undefined } }]);
+        previewFake = {
+          start: (sha) => {
+            if (sha === AFTER) throw new Error("not a full commit sha");
+            return { state: "ready", port: 4002 };
+          },
+          status: () => ({ state: "ready", port: 4003 }),
+          touch: () => {},
+        };
+        const half = await (await get(route("half", "k1"))).json();
+        expect(half).toEqual({ before: { state: "none" }, after: { state: "ready", url: "http://127.0.0.1:4003/app" } });
+        const posted = await (await fetch(`${origin()}${route("half", "k1")}`, { method: "POST" })).json();
+        expect(posted.after).toEqual({ state: "failed", log: "not a full commit sha" });
+      });
+
+      it("preview: only cards on that board; unknown card or board → 404; card removed after a rewrite → 404", async () => {
+        for (const path of [route("other", "k1"), route("pv", "nope"), route("nope", "k1"), route("pv", "plain")]) {
+          expect((await get(path)).status, path).toBe(404);
+        }
+        expect(previewCalls).toEqual([]);
+        putBoard("pv", []);
+        expect((await get(route("pv", "k1"))).status).toBe(404);
+        expect((await fetch(`${origin()}${route("pv", "k1")}`, { method: "POST" })).status).toBe(404);
+      });
+
+      it("preview: not configured → 404 with the docs hint; wrong token → 401; PUT → 405", async () => {
+        expect((await get(route("pv", "k1", "nope"))).status).toBe(401);
+        expect((await fetch(`${origin()}${route("pv", "k1")}`, { method: "PUT" })).status).toBe(405);
+        previewFake = undefined;
+        const res = await get(route("pv", "k1"));
+        expect(res.status).toBe(404);
+        expect((await res.json()).error).toBe("live preview not configured — add a preview block to .crewmux/config.yaml (docs/usage.md)");
+      });
+
+      it("board page CSP allows framing loopback programs only", async () => {
+        const page = await get(`/board/team?t=${VIEW_TOKEN}`);
+        const csp = page.headers.get("content-security-policy") ?? "";
+        expect(csp).toContain("frame-src http://127.0.0.1:* http://localhost:*");
+        expect(csp).toContain("default-src 'none'");
+        expect(page.headers.get("x-frame-options")).toBe("DENY");
+        for (const path of ["/board/team", "/board/team.json", "/board"]) {
+          expect((await fetch(`${origin()}${path}?t=${VIEW_TOKEN}`, { method: "POST" })).status, path).toBe(405);
+        }
+      });
     });
   });
 });
