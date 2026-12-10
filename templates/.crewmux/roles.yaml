@@ -20,7 +20,7 @@ roles:
       # A repo's own rules are read from where they live, never copied:
       # - ../CLEAN-CODE.md
   coordinator:
-    # Reads every agent's messages (watch) and keeps the summary + progress boards. Edits no files.
+    # Reads every agent's messages (watch) and keeps the progress board (plan status + decisions). Edits no files.
     agent: claude
     prompt: coordinator.md
     autostart: false

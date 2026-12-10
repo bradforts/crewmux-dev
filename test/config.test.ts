@@ -40,10 +40,12 @@ describe("templates/.crewmux", () => {
     expect(cfg.roles.coordinator!.watch).toEqual({ messages: 5, minutes: 10, quietMinutes: 30 });
   });
 
-  it("guide finds the summary and progress board recipes", () => {
+  it("guide finds the progress board recipe, which now carries the team's decisions", () => {
     const sections = loadSections();
-    expect(searchSections(sections, "board summary")[0]!.title).toContain("summary");
-    expect(searchSections(sections, "board progress")[0]!.title).toContain("progress");
+    const progress = searchSections(sections, "board progress")[0]!;
+    expect(progress.title).toContain("progress");
+    expect(progress.body).toContain("Decisions");
+    expect(sections.some((s) => s.title.includes("recipe: summary"))).toBe(false);
   });
 
   it("a repo's own rules file is appended after the default rules", () => {

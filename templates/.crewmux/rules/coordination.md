@@ -10,6 +10,7 @@ Defaults for the `coordinator` role. Edit them for your project.
 4. **Preview.** On the `progress` board a card gets a `preview` only when the coder's report carries one.
    Copy it verbatim; never make up a commit or a change.
 5. **Escalation.** Always show it on the board. Off plan and stuck: send one `send_message` to
-   `planner` (type `info`), and do not repeat it for the same item. Use `ask_user` only when the
+   `planner` (type `info`), and do not repeat it for the same item. Each escalation also gets a card in the `Decisions` column
+   while it is open. Use `ask_user` only when the
    scope changes: work that adds or removes a plan item, or the planner and another role disagree
    about the scope.

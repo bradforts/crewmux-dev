@@ -152,7 +152,7 @@ export function wakeLine(w: Wake, cfg: WatchConfig): string {
   if (w.reason === "quiet") {
     return `${WAKE_PREFIX} the team has been quiet for ${cfg.quietMinutes} min — call read_messages, then check the progress board for stuck items.`;
   }
-  return `${WAKE_PREFIX} coordination round: ${w.pending} new message(s) — call read_messages until "more" is false, then update the summary and progress boards.`;
+  return `${WAKE_PREFIX} coordination round: ${w.pending} new message(s) — call read_messages until "more" is false, then update the progress board.`;
 }
 
 /** Watchers coordinate across the whole project, so they run at the root even when others get worktrees. */

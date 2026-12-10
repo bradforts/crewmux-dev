@@ -621,11 +621,13 @@ const TAB_ORDER = ["team", "progress", "plan", "summary"];
 let lastTabs;
 function renderTabs(boards) {
   const rank = (n) => { const i = TAB_ORDER.indexOf(n); return i < 0 ? TAB_ORDER.length : i; };
-  const names = boards.map((b) => b.name).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  const current = decodeURIComponent(boardPath.slice("/board/".length));
+  // progress carries the plan's items and the team's decisions: older plan/summary boards stop being tabs
+  const merged = boards.some((b) => b.name === "progress") ? ["plan", "summary"] : [];
+  const names = boards.map((b) => b.name).filter((n) => n === current || !merged.includes(n)).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
   const key = names.join(",");
   if (key === lastTabs) return;
   lastTabs = key;
-  const current = decodeURIComponent(boardPath.slice("/board/".length));
   $("tabs").replaceChildren(...names.map((n) => {
     const a = h("a", { text: n.charAt(0).toUpperCase() + n.slice(1) });
     a.href = withToken("/board/" + encodeURIComponent(n));

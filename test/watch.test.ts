@@ -170,7 +170,7 @@ describe("launchCwd", () => {
 describe("wakeLine", () => {
   it("renders both prompts", () => {
     expect(wakeLine({ role: "c", reason: "messages", pending: 5 }, cfg)).toBe(
-      '[crewmux] coordination round: 5 new message(s) — call read_messages until "more" is false, then update the summary and progress boards.',
+      '[crewmux] coordination round: 5 new message(s) — call read_messages until "more" is false, then update the progress board.',
     );
     expect(wakeLine({ role: "c", reason: "quiet", pending: 0 }, cfg)).toBe(
       "[crewmux] the team has been quiet for 30 min — call read_messages, then check the progress board for stuck items.",

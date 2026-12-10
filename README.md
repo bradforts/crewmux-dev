@@ -41,8 +41,8 @@ delivers messages between them.
   self-contained HTML file to attach to a PR. Checklist boards (one column per topic) can run
   live before/after previews of each change; see [live previews](docs/usage.md#live-beforeafter-previews).
 - **Coordinator role** — `crewmux open coordinator` starts a role that reads every agent's messages
-  in rounds and keeps a `summary` board (topics, decisions, open questions) and a `progress` board
-  (the plan's items with status and proof). Project created before it? See
+  in rounds and keeps one `progress` board: the plan's items with status and proof, plus the team's
+  decisions and open questions. Project created before it? See
   [add the coordinator to an existing project](docs/usage.md#add-the-coordinator-to-an-existing-project).
 - **Isolated** — one private tmux server per project (`tmux -L crewmux-<project>`); your own tmux
   and your CLIs' global configs are never modified.

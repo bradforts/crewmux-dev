@@ -188,7 +188,7 @@ plan file / agent), when it was updated and by whom.
 #### Checklist layout and live before/after previews
 
 A board with `layout: "checklist"` shows one column per main topic and one card per subtopic: done ☑ · active ◐ ·
-blocked ✕ · todo ☐. The coordinator's `summary` and `progress` boards use it. A card on `progress` can carry a
+blocked ✕ · todo ☐. The coordinator's `progress` board uses it (plan items, then `Off plan`, then `Decisions`). A card on `progress` can carry a
 `preview` (what changed, plus the commits before and after); see "Live before/after previews" in §3.1.
 
 #### The `plan` board from plan.md
@@ -404,7 +404,7 @@ roles:
 - One running session per role; several roles may share one agent profile (planner and reviewer can both be claude).
 - `rules` may point outside `.crewmux/`, e.g. `../CONTRIBUTING.md` — read in place, never copied.
 - `watch` (optional) lets a role call the MCP tool `read_messages` (every other agent's messages in this run) and wakes it with a `[crewmux]` line: after `messages` new messages (default 5), or after `minutes` (default 10) with at least one new message, or once after `quietMinutes` (default 30) with no message. All values are whole numbers ≥ 1. A role with `watch` always runs in the project root, also with `isolation: worktree`.
-- The template role `coordinator` (`autostart: false`; open it with `crewmux open coordinator`) uses `watch` to write the `summary` and `progress` boards. It edits no files. Its rules are in `rules/coordination.md` — edit them for your project. Your answers to `ask_user` are not recorded; the summary shows such a question as "waiting for you".
+- The template role `coordinator` (`autostart: false`; open it with `crewmux open coordinator`) uses `watch` to write the `progress` board: the plan's items with status and proof, plus the team's decisions. It edits no files. Its rules are in `rules/coordination.md` — edit them for your project. Your answers to `ask_user` are not recorded; the board shows such a question as "waiting for you" under `Decisions`.
 - An agent's system prompt = harness preamble + `prompts/<prompt>` + each `rules` file, in order.
 
 #### Add the coordinator to an existing project

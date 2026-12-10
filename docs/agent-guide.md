@@ -271,7 +271,7 @@ update_board({
   `runtime` 🟢 ran and saw output · `compile` 🟡 · `static` 🟠 read only · `none` ⚪.
 - Edge `style`: `solid` = main flow · `dashed` = back / waiting · `dotted` = reference. `from`/`to` are card ids;
   card ids must be unique on the board.
-- `layout` (optional): `columns` or `checklist`. Boards named `plan`, `progress` and `summary` default to
+- `layout` (optional): `columns` or `checklist`. Boards named `plan`, `progress` and `summary` (older projects) default to
   `checklist` (including the plan board generated from plan.md); every other board defaults to `columns`. In a checklist, one column = one main topic, one card =
   one subtopic, and the page draws it as a list: done ☑ · active ◐ · blocked ✕ · todo/info ☐.
 - `preview` (optional, on a card; most useful with `layout: "checklist"`) shows the human a live before/after:
@@ -341,27 +341,19 @@ proof tier on every claim (`runtime` only when you ran it and saw the output).
 - KPIs: `done` = `3/8`, `blocked`. Banner only when something is blocked or everything is done.
 - Edges: `solid` = depends on / next. `outOfScope` = what this plan deliberately does not do.
 
-### Board recipe: summary
-
-- When: you are the `coordinator` and were woken for a round. Name it `summary`.
-- `"kind": "custom"`. Columns = main topics (at most 12). Cards = subtopics: title = the topic,
-  body = who, what was decided, what is still open.
-- `status`: `done` = settled, `active` = being worked on, `blocked` = waiting on someone. A question
-  to the human (`ask_user`) is `blocked` "waiting for you"; the answer is not recorded, so infer it from
-  what the agents do next.
-- Banner: one line on the state of the team.
-- `"layout": "checklist"`; no `preview` blocks (that is for `progress`).
-
 ### Board recipe: progress
 
 - When: you are the `coordinator`; update the progress board every round. Name the board `progress` — not `plan`, that name is the planner's board.
-- `"kind": "plan"`. Columns = the `##` sections of the plan file, plus **Off plan**. A board holds at most
-  12 columns: with more than 11 sections, merge the sections from the 11th on into one column (+ **Off plan**).
+- `"kind": "plan"`. Columns = the `##` sections of the plan file, then **Off plan**, then **Decisions** (last). A board
+  holds at most 12 columns: with more than 10 sections, merge the sections from the 10th on into one column.
+- **Decisions**: what the team settled or still asks, newest first, at most 6 cards; title = the decision, body = who
+  and why in one or two lines. `done` = settled, `blocked` = waiting on someone; a question to the human (`ask_user`)
+  is `blocked` "waiting for you" (the answer is not recorded: infer it from what the agents do next). There is no
+  separate `summary` board; the page hides older `plan` and `summary` tabs once `progress` exists.
 - `"layout": "checklist"`: one column per main topic, one card per subtopic (plan item).
 - Cards: the plan item's text, `status` and a `tier`. `done` only when a passing `test_report` or an
   `approve` review covers it; an agent's "done" alone stays `active` with a note. Stuck items are `blocked`.
-- KPIs: `done` = `3/8`, `blocked`, `off plan`. Banner: one line, e.g. `on plan, 2 items stuck`. The `summary` board
-  (above) is the other coordinator board; progress is about the plan only, summary about the talk.
+- KPIs: `done` = `3/8`, `blocked`, `off plan`. Banner: one line, e.g. `on plan, 2 items stuck`.
 - You do not edit `plan.md` and do not add or remove plan items; report only.
 - Live preview: when the coder's report has a `preview` block (`before`, `after`, `path`, `changes`), copy it onto the
   card verbatim. Never invent commits or changes; no block means no `preview`. Coders make one commit per plan item
