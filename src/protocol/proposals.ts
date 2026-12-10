@@ -19,6 +19,8 @@ export const Proposal = z
     base: z.string().min(1),
     path: PagePath,
     options: z.array(ProposalOption).min(1).max(3),
+    /** What the asker changed since the previous round, one line per pin/note. */
+    changes: z.array(z.string().max(200)).max(5).optional(),
   })
   .refine((p) => new Set(p.options.map((o) => o.id)).size === p.options.length, {
     message: "option ids must be unique",

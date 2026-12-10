@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Proposal } from "./proposals.js";
+import { Proposal, ProposalAnswer } from "./proposals.js";
 
 /**
  * Agent-to-agent traffic is typed and always routed through the harness,
@@ -23,5 +23,6 @@ export const AgentEnvelope = z.object({
   replyTo: z.string().optional(),
   verdict: ReviewVerdict.optional(), // only for review_result
   proposal: Proposal.optional(), // options the human picks from (ask_user)
+  answer: ProposalAnswer.optional(), // the human's structured answer (next to its text in `content`)
 });
 export type AgentEnvelope = z.infer<typeof AgentEnvelope>;

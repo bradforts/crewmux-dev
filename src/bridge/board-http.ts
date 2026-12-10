@@ -11,7 +11,7 @@ import { ProposalError, type BoardAccess, type PreviewAccess, type PreviewStatus
  *
  *   GET|POST|DELETE /board/<name>/preview/<cardId> → live preview status / start / release (see servePreview)
  *
- *   GET /board/proposals.json                          → open proposals
+ *   GET /board/proposals.json                          → { proposals: open ones, answered: the last 5 answered }
  *   POST /board/proposals/<id>/answer                  → the human's answer (the only write route; same-origin JSON only)
  *   GET|POST|DELETE /board/proposals/<id>/preview/<optionId> → live preview of base vs option commit
  *
@@ -136,8 +136,22 @@ function serveProposals(
     if (method !== "GET" && method !== "POST" && method !== "DELETE") return error(405, "previews: GET (status), POST (start) or DELETE (release) only");
     const previews = boards.previews;
     if (!previews) return error(404, "live preview not configured — add a preview block to .crewmux/config.yaml (docs/usage.md)");
-    const proposal = proposals?.list().find((p) => p.id === safeDecode(prop[3]!));
-    const option = proposal?.options.find((o) => o.id === safeDecode(prop[4]!));
+    const wantId = safeDecode(prop[3]!);
+    const wantOpt = safeDecode(prop[4]!);
+    let proposal: { base: string; path: string } | undefined;
+    let option: { commit: string } | undefined;
+    const open = proposals?.list().find((p) => p.id === wantId);
+    if (open) {
+      proposal = open;
+      option = open.options.find((o) => o.id === wantOpt);
+    } else {
+      // an answered proposal: only the chosen version can be looked at again
+      const done = proposals?.answered().find((p) => p.id === wantId);
+      if (done?.chosen?.id === wantOpt) {
+        proposal = done;
+        option = done.chosen;
+      }
+    }
     if (!proposal || !option) return error(404, "no such proposal option");
     if (method === "DELETE") {
       for (const sha of [proposal.base, option.commit]) previews.release(sha);
@@ -151,7 +165,7 @@ function serveProposals(
   }
 
   if (req.method !== "GET" && req.method !== "HEAD") return error(405, "proposals.json: GET only");
-  send(200, "application/json", JSON.stringify({ proposals: proposals?.list() ?? [] }));
+  send(200, "application/json", JSON.stringify({ proposals: proposals?.list() ?? [], answered: proposals?.answered() ?? [] }));
 }
 
 type SideStatus = { state: "none" | PreviewStatus["state"]; url?: string; log?: string; framable?: boolean };

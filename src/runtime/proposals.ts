@@ -1,5 +1,5 @@
 import { newId, normalizeItem, USER, type AgentEnvelope, type HarnessEvent, type ProposalAnswer } from "../protocol/index.js";
-import { ProposalError, type ProposalAccess, type ProposalView } from "../bridge/tools.js";
+import { ProposalError, type AnsweredView, type ProposalAccess, type ProposalView } from "../bridge/tools.js";
 
 /** The only messages that decide whether a proposal is open: a proposal to the user, or the user's answer to one. */
 export function isProposalEvent(e: HarnessEvent): boolean {
@@ -8,32 +8,88 @@ export function isProposalEvent(e: HarnessEvent): boolean {
   return (m.to === USER && m.type === "question" && !!m.proposal) || (m.from === USER && m.type === "answer" && !!m.replyTo);
 }
 
+const ANSWERED_SHOWN = 5;
+
+/** The part of a structured answer a later round (and the board's history) needs. */
+function digest(a: ProposalAnswer): NonNullable<ProposalView["previous"]> {
+  return {
+    kind: a.kind,
+    ...("option" in a ? { option: a.option } : {}),
+    ...("note" in a && a.note ? { note: a.note } : {}),
+    ...("pins" in a && a.pins.length ? { pins: a.pins } : {}),
+  };
+}
+
+interface Scan {
+  open: ProposalView[];
+  /** Answered proposals (with the structured answer), newest answer first. */
+  answered: { view: ProposalView; answer: ProposalAnswer; ts: number }[];
+}
+
 /**
- * Proposals the human has not answered yet, oldest first. A proposal is a `question` to the user
- * that carries options. It stays open until an `answer` from the user replies to it, a newer
- * proposal from the same role for the same (normalised) item replaces it. One whose role is not running
- * stays listed, flagged `running: false` (open the role first, then answer).
- * Whatever else the asker says in the meantime does not close it.
+ * One pass over the proposal events. A proposal is a `question` to the user that carries options.
+ * It stays open until an `answer` from the user replies to it, or a newer proposal from the same role
+ * for the same (normalised) item replaces it. Whatever else the asker says in the meantime does not close it.
+ * `round` = 1 + earlier proposals from that role for that item (any state); `previous` = the human's
+ * last answer to that item before this proposal. Item-less proposals: round 1, no previous.
  */
-export function openProposals(events: HarnessEvent[], running: (role: string) => boolean): ProposalView[] {
+function scan(events: HarnessEvent[]): Scan {
   const open = new Map<string, ProposalView>(); // insertion order = oldest first
+  const every = new Map<string, ProposalView>();
+  const count = new Map<string, number>();
+  const last = new Map<string, NonNullable<ProposalView["previous"]>>();
+  const answered: Scan["answered"] = [];
   for (const e of events) {
     if (e.type !== "message") continue;
     const m = e.envelope;
     if (m.from === USER && m.type === "answer" && m.replyTo) {
       open.delete(m.replyTo);
+      const p = every.get(m.replyTo);
+      if (p && m.answer) {
+        const key = normalizeItem(p.item ?? "");
+        if (key) last.set(`${p.from}\0${key}`, digest(m.answer));
+        const at = answered.findIndex((x) => x.view.id === p.id);
+        if (at >= 0) answered.splice(at, 1);
+        answered.push({ view: p, answer: m.answer, ts: e.ts });
+      }
       continue;
     }
     if (m.to !== USER || m.type !== "question" || !m.proposal) continue;
     const key = normalizeItem(m.proposal.item ?? "");
     for (const [id, p] of open) if (p.from === m.from && normalizeItem(p.item ?? "") === key) open.delete(id);
-    open.set(m.id, {
+    const ck = `${m.from}\0${key}`;
+    const round = key ? (count.get(ck) ?? 0) + 1 : 1;
+    if (key) count.set(ck, round);
+    const previous = key ? last.get(ck) : undefined;
+    const view: ProposalView = {
       id: m.id, from: m.from, ts: e.ts, question: m.content,
       ...(m.proposal.item ? { item: m.proposal.item } : {}),
-      base: m.proposal.base, path: m.proposal.path, options: m.proposal.options, running: true,
-    });
+      base: m.proposal.base, path: m.proposal.path, options: m.proposal.options, running: true, round,
+      ...(m.proposal.changes?.length ? { changes: m.proposal.changes } : {}),
+      ...(previous ? { previous } : {}),
+    };
+    open.set(m.id, view);
+    every.set(m.id, view);
   }
-  return [...open.values()].map((p) => ({ ...p, running: running(p.from) }));
+  return { open: [...open.values()], answered: answered.reverse() };
+}
+
+/** Proposals the human has not answered yet, oldest first. One whose role is not running stays listed, flagged `running: false` (open the role first, then answer). */
+export function openProposals(events: HarnessEvent[], running: (role: string) => boolean): ProposalView[] {
+  return scan(events).open.map((p) => ({ ...p, running: running(p.from) }));
+}
+
+/** The most recently answered proposals (those whose answer carries the structured `answer`), newest first. */
+export function answeredProposals(events: HarnessEvent[]): AnsweredView[] {
+  return scan(events).answered.slice(0, ANSWERED_SHOWN).map(({ view: p, answer, ts }) => {
+    const pickedId = answer.kind === "pick" || answer.kind === "pick-with-changes" ? answer.option : answer.kind === "approve" && p.options.length === 1 ? p.options[0]!.id : undefined;
+    const o = pickedId ? p.options.find((x) => x.id === pickedId) : undefined;
+    return {
+      id: p.id, from: p.from, ...(p.item ? { item: p.item } : {}), question: p.question, path: p.path, base: p.base, answeredTs: ts,
+      answer: { kind: answer.kind, ...("option" in answer ? { option: answer.option } : {}) },
+      ...(o ? { chosen: { id: o.id, title: o.title, commit: o.commit } } : {}),
+    };
+  });
 }
 
 /** One line: the human's free text must not start new lines in the asker's terminal (no fake "[crewmux]" lines). */
@@ -72,6 +128,10 @@ export class ProposalBook implements ProposalAccess {
     return openProposals(this.deps.events(), this.deps.running);
   }
 
+  answered(): AnsweredView[] {
+    return answeredProposals(this.deps.events());
+  }
+
   /**
    * Everything from the openness check to the publish is synchronous, so two answers for one
    * proposal cannot interleave: the second sees the first one's answer message and gets 409.
@@ -94,7 +154,7 @@ export class ProposalBook implements ProposalAccess {
     }
     this.deps.publish({
       type: "message",
-      envelope: { id: newId("msg"), from: USER, to: p.from, type: "answer", replyTo: p.id, content: formatAnswer(p, answer), artifacts: [] },
+      envelope: { id: newId("msg"), from: USER, to: p.from, type: "answer", replyTo: p.id, content: formatAnswer(p, answer), artifacts: [], answer },
     });
   }
 }

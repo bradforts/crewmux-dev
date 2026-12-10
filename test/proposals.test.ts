@@ -99,8 +99,81 @@ describe("openProposals", () => {
   });
 });
 
+const pin1 = { path: "/", selector: "h1", text: "Hi", tag: "h1", note: "bigger" };
+function answerEv(runId: string, replyTo: string, answer: unknown, from = "coder"): HarnessEvent {
+  return ev(runId, { id: `a-${replyTo}`, from: "user", to: from, type: "answer", replyTo, content: "text", answer });
+}
+
+describe("rounds and previous answers", () => {
+  it("round counts earlier proposals for the same role and item, in any state; item-less is always round 1", () => {
+    const events = [
+      proposal("r", "p1", "coder", "Sign-up"), answerEv("r", "p1", { kind: "pick", option: "a" }),
+      proposal("r", "p2", "coder", "sign-up (options)"),
+      proposal("r", "x1", "designer", "Sign-up"),
+      proposal("r", "n1", "coder"), proposal("r", "n2", "coder"),
+    ];
+    const open = openProposals(events, all);
+    const by = Object.fromEntries(open.map((p) => [p.id, p]));
+    expect(by.p2!.round).toBe(2);
+    expect(by.x1!.round).toBe(1);
+    expect(by.n2!.round).toBe(1);
+    expect(by.n2!.previous).toBeUndefined();
+  });
+
+  it("previous carries the last answer to that item; changes pass through", () => {
+    const events = [
+      proposal("r", "p1", "coder", "Sign-up"),
+      answerEv("r", "p1", { kind: "pick-with-changes", option: "b", note: "tighter", pins: [pin1] }),
+      ev("r", { id: "p2", from: "coder", to: "user", type: "question", content: "v2", proposal: { item: "Sign-up", base: "base1", options: [opt("a")], changes: ["pin 1: bigger"] } }),
+    ];
+    const [p2] = openProposals(events, all);
+    expect(p2).toMatchObject({ id: "p2", round: 2, changes: ["pin 1: bigger"], previous: { kind: "pick-with-changes", option: "b", note: "tighter", pins: [pin1] } });
+    expect(openProposals([proposal("r", "p1", "coder", "Sign-up")], all)[0]!.previous).toBeUndefined();
+    expect(openProposals([proposal("r", "p1", "coder", "Sign-up")], all)[0]).not.toHaveProperty("changes");
+  });
+});
+
+describe("answered history", () => {
+  const book = (events: HarnessEvent[]) => new ProposalBook({ events: () => events, running: all, publish: () => undefined });
+
+  it("lists at most 5, newest first; unanswered and superseded-unanswered proposals are not in it", () => {
+    const events: HarnessEvent[] = [];
+    for (let i = 1; i <= 7; i++) events.push(proposal("r", `p${i}`, "coder", `item ${i}`), answerEv("r", `p${i}`, { kind: "pick", option: "a" }));
+    events.push(proposal("r", "u1", "coder", "item 8"), proposal("r", "u2", "coder", "item 8"));
+    const a = book(events).answered();
+    expect(a.map((x) => x.id)).toEqual(["p7", "p6", "p5", "p4", "p3"]);
+    expect(a[0]).toMatchObject({ from: "coder", item: "item 7", question: "which p7?", path: "/", base: "base1", answer: { kind: "pick", option: "a" } });
+    expect(a[0]!.answeredTs).toBeGreaterThan(a[1]!.answeredTs);
+  });
+
+  it("chosen: the picked option, or the single option when approved; none for redo or changes", () => {
+    const events = [
+      proposal("r", "p1", "coder", "one"), answerEv("r", "p1", { kind: "pick", option: "b" }),
+      proposal("r", "p2", "coder", "two", ["a"]), answerEv("r", "p2", { kind: "approve" }),
+      proposal("r", "p3", "coder", "three"), answerEv("r", "p3", { kind: "redo", note: "no" }),
+      proposal("r", "p4", "coder", "four", ["a"]), answerEv("r", "p4", { kind: "changes", pins: [] }),
+      proposal("r", "p5", "coder", "five"), answerEv("r", "p5", { kind: "pick-with-changes", option: "a", pins: [] }),
+    ];
+    const by = Object.fromEntries(book(events).answered().map((x) => [x.id, x]));
+    expect(by.p1!.chosen).toEqual({ id: "b", title: "Option b", commit: "c-b" });
+    expect(by.p1!.answer).toEqual({ kind: "pick", option: "b" });
+    expect(by.p2!.chosen).toEqual({ id: "a", title: "Option a", commit: "c-a" });
+    expect(by.p2!.answer).toEqual({ kind: "approve" });
+    expect(by.p3!.chosen).toBeUndefined();
+    expect(by.p4!.chosen).toBeUndefined();
+    expect(by.p5!.chosen).toMatchObject({ id: "a" });
+  });
+
+  it("answer() publishes the structured answer on the envelope", () => {
+    const published: AgentEnvelope[] = [];
+    const b = new ProposalBook({ events: () => [proposal("r", "p1", "coder")], running: all, publish: (e) => void published.push(e.envelope) });
+    b.answer("p1", { kind: "pick", option: "a" });
+    expect(published[0]!.answer).toEqual({ kind: "pick", option: "a" });
+  });
+});
+
 describe("formatAnswer", () => {
-  const p: ProposalView = { id: "p1", from: "coder", ts: 1, question: "q", item: "Sign-up page", base: "b", path: "/", options: [opt("a"), opt("b")] as ProposalView["options"], running: true };
+  const p: ProposalView = { id: "p1", from: "coder", ts: 1, question: "q", item: "Sign-up page", base: "b", path: "/", options: [opt("a"), opt("b")] as ProposalView["options"], running: true, round: 1 };
   const pin = { path: "/signup", selector: "main > h1", text: "Join", tag: "h1", note: "bigger" };
   const head = "[crewmux] the user answered your proposal p1 (Sign-up page): ";
 

@@ -416,6 +416,7 @@ proof tier on every claim (`runtime` only when you ran it and saw the output).
   or `none of these — make new options:` (redo). Pins name the page, the element and a CSS selector.
 - After a pick: merge or cherry-pick that option, apply the note and the pins, commit, and send a 1-option proposal with the **same `base`**.
   After a redo: new options, same `item`. After approval: the item is done; run `git branch -D option/<item-slug>/<id>` for each option.
+- When you re-propose a revised version, add `changes: string[]` (max 5 lines of 200 chars): one line per pin/note saying what you did. The board shows it as "what changed" with the round number and the human's previous answer.
 - A question without `options` behaves as before: end your turn, the answer arrives as normal input (Ctrl-b a jumps to the asker).
 
 ## 6. Rules

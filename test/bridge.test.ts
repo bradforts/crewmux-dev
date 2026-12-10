@@ -266,6 +266,18 @@ describe("harness MCP bridge", () => {
     await client.close();
   });
 
+  it("ask_user: changes pass into the proposal; more than 5 or over 200 chars are refused", async () => {
+    const client = await connect(server.issueToken(identity("s_planner", "planner", "claude")));
+    bridgeDeps.resolveCommit = async (ref) => ({ b1: "1".repeat(40), o1: "2".repeat(40) })[ref];
+    const o = [{ id: "a", title: "A", commit: "o1" }];
+    const ok = await call(client, "ask_user", { question: "q", base: "b1", options: o, changes: ["pin 1: bigger", "note: more air"] });
+    expect(ok.isError, ok.text).toBe(false);
+    expect(messages().at(-1)!.proposal?.changes).toEqual(["pin 1: bigger", "note: more air"]);
+    expect((await call(client, "ask_user", { question: "q", base: "b1", options: o, changes: Array(6).fill("x") })).isError).toBe(true);
+    expect((await call(client, "ask_user", { question: "q", base: "b1", options: o, changes: ["x".repeat(201)] })).isError).toBe(true);
+    await client.close();
+  });
+
   it("ask_user: options without base, an unknown ref, or duplicate ids are refused", async () => {
     const client = await connect(server.issueToken(identity("s_planner", "planner", "claude")));
     bridgeDeps.resolveCommit = async (ref) => (ref === "nope" ? undefined : ref.padEnd(40, "0"));
@@ -556,7 +568,7 @@ describe("harness MCP bridge", () => {
       let answered: { id: string; answer: unknown }[];
       beforeEach(() => {
         answered = [];
-        proposalFake = { list: () => [view], answer: (id, answer) => void answered.push({ id, answer }) };
+        proposalFake = { list: () => [view], answered: () => [], answer: (id, answer) => void answered.push({ id, answer }) };
       });
       const post = (path: string, opts: { origin?: string | null; type?: string | null; body?: string } = {}) =>
         new Promise<{ status: number; text: string }>((resolve, reject) => {
@@ -582,7 +594,36 @@ describe("harness MCP bridge", () => {
         expect((await res.json()).proposals.map((p: ProposalView) => p.id)).toEqual(["m_1"]);
         expect((await get("/board/proposals.json")).status).toBe(401);
         proposalFake = undefined;
-        expect(await (await get(`/board/proposals.json?t=${VIEW_TOKEN}`)).json()).toEqual({ proposals: [] });
+        expect(await (await get(`/board/proposals.json?t=${VIEW_TOKEN}`)).json()).toEqual({ proposals: [], answered: [] });
+      });
+
+      it("proposals.json carries the answered history next to the open proposals", async () => {
+        const done = { id: "m_0", from: "coder", question: "q", path: "/app", base: BASE, answeredTs: NOW, answer: { kind: "pick", option: "a" }, chosen: { id: "a", title: "A", commit: COMMIT } };
+        proposalFake = { list: () => [view], answered: () => [done] as never, answer: () => {} };
+        const body = await (await get(`/board/proposals.json?t=${VIEW_TOKEN}`)).json();
+        expect(body.proposals.map((p: ProposalView) => p.id)).toEqual(["m_1"]);
+        expect(body.answered).toEqual([done]);
+      });
+
+      it("option preview also works for an answered proposal, with its chosen commit only", async () => {
+        const OTHER = "e".repeat(40);
+        proposalFake = {
+          list: () => [], answer: () => {},
+          answered: () => [{ id: "m_0", from: "coder", question: "q", path: "/old", base: BASE, answeredTs: NOW, answer: { kind: "pick", option: "b" }, chosen: { id: "b", title: "B", commit: OTHER } }],
+        };
+        previewFake = {
+          start: (sha) => { previewCalls.push(`start ${sha}`); return { state: "ready", port: 4100 }; },
+          status: () => undefined, touch: () => {}, release: () => {},
+        };
+        const res = await fetch(`${origin()}/board/proposals/m_0/preview/b?t=${VIEW_TOKEN}`, { method: "POST" });
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({
+          before: { state: "ready", url: "http://localhost:4100/old" },
+          after: { state: "ready", url: "http://127.0.0.1:4100/old" },
+        });
+        expect(previewCalls).toEqual([`start ${BASE}`, `start ${OTHER}`]);
+        expect((await get(`/board/proposals/m_0/preview/a?t=${VIEW_TOKEN}`)).status).toBe(404);
+        expect((await get(`/board/proposals/nope/preview/b?t=${VIEW_TOKEN}`)).status).toBe(404);
       });
 
       it("answer: 204 and the answer reaches ProposalAccess.answer once", async () => {
@@ -603,7 +644,7 @@ describe("harness MCP bridge", () => {
       });
 
       it("answer: ProposalError statuses pass through", async () => {
-        proposalFake = { list: () => [], answer: () => { throw new ProposalError(409, "already answered"); } };
+        proposalFake = { list: () => [], answered: () => [], answer: () => { throw new ProposalError(409, "already answered"); } };
         const res = await post(ans);
         expect(res.status).toBe(409);
         expect(JSON.parse(res.text)).toEqual({ error: "already answered" });

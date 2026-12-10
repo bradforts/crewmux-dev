@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { z } from "zod";
-import { ArtifactKind, BoardContent, BoardName, CHECKLIST_BOARDS, MessageType, newId, PLAN_BOARD, Proposal, ProposalAnswer, ProposalOption, ReviewVerdict, TEAM_BOARD, USER, type AgentEnvelope, type Board, type BoardSummary } from "../protocol/index.js";
+import { ArtifactKind, BoardContent, BoardName, CHECKLIST_BOARDS, MessageType, newId, PLAN_BOARD, type Pin, Proposal,ProposalAnswer, ProposalOption, ReviewVerdict, TEAM_BOARD, USER, type AgentEnvelope, type Board, type BoardSummary } from "../protocol/index.js";
 import type { EventBus } from "../core/event-bus.js";
 import type { PathPolicy } from "../core/policy-engine.js";
 import type { SessionRegistry } from "../core/session-registry.js";
@@ -51,10 +51,32 @@ export interface ProposalView {
   options: ProposalOption[];
   /** False when the asker's role is not running: still listed (open it first, then answer), but the answer is refused with 409. */
   running: boolean;
+  /** 1 + the earlier proposals from the same role for the same item. */
+  round: number;
+  /** What the asker says it changed since the last round. */
+  changes?: string[];
+  /** The human's last answer to this item before this proposal. */
+  previous?: { kind: ProposalAnswer["kind"]; option?: string; note?: string; pins?: Pin[] };
+}
+
+/** A recently answered proposal, for the board's history lines. */
+export interface AnsweredView {
+  id: string;
+  from: string;
+  item?: string;
+  question: string;
+  path: string;
+  base: string;
+  answeredTs: number;
+  answer: { kind: ProposalAnswer["kind"]; option?: string };
+  /** The picked option, or the single option when approved. */
+  chosen?: { id: string; title: string; commit: string };
 }
 
 export interface ProposalAccess {
   list(): ProposalView[];
+  /** The 5 most recently answered proposals, newest first. */
+  answered(): AnsweredView[];
   /** Throws ProposalError(status, message): 404 unknown/closed id, 409 already answered or asker not running, 400 option id not in the proposal / approve|changes on a multi-option proposal / pick on a 1-option proposal. */
   answer(id: string, answer: ProposalAnswer): void;
 }
@@ -192,6 +214,7 @@ export const TOOL_INPUTS = {
     path: z.string().optional().describe('Page of the app the options change, default "/"'),
     options: z.array(ProposalOption.omit({ files: true }).extend({ pros: z.array(z.string().max(120)).max(3).optional(), cons: z.array(z.string().max(120)).max(3).optional() })).min(1).max(3).optional()
       .describe("1-3 options, ids a/b/c, each a commit the human can preview"),
+    changes: z.array(z.string().max(200)).max(5).optional().describe("When re-proposing a revised version: one line per pin/note saying what you changed"),
   },
   compact: {
     target: z.string().optional().describe("Role to compact; omit for yourself"),
@@ -217,7 +240,7 @@ export const TOOL_DESCRIPTIONS: Record<keyof typeof TOOL_INPUTS, string> = {
   ask_user:
     "Ask the human a question. The answer arrives later as normal input. A plain question: end your turn after asking. " +
     "With `options` (each a commit, plus `base`) it is a proposal: the human picks on the progress page; continue with work that does not depend on it; " +
-    "a newer proposal for the same item replaces the old one.",
+    "a newer proposal for the same item replaces the old one. When re-proposing a revised version, pass `changes`: one line per pin/note saying what you did.",
   compact:
     "Compact an agent's conversation (yours by default) to save tokens. It runs after the target's current turn. " +
     "Use at task boundaries — after a task is finished and reported, before unrelated new work, after reading long logs/diffs — " +
@@ -299,7 +322,7 @@ export function createToolHandlers(deps: BridgeDeps, caller: CallerIdentity) {
     async ask_user(input: Inputs["ask_user"]) {
       if (!input.options) return route(USER, "question", input.question);
       if (!input.base) throw new ToolError("options need a base: the git ref they are measured from");
-      const parsed = Proposal.safeParse({ item: input.item, base: input.base, path: input.path, options: input.options });
+      const parsed = Proposal.safeParse({ item: input.item, base: input.base, path: input.path, options: input.options, changes: input.changes });
       if (!parsed.success) throw new ToolError(parsed.error.issues.map((i) => (i.path.length ? `${i.path.join(".")}: ${i.message}` : i.message)).join("; "));
       let proposal = parsed.data;
       if (deps.resolveCommit) {

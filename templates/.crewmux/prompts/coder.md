@@ -42,5 +42,7 @@ before you finish it. Do not build one version and call it done.
      new 1-option proposal with the same `base` and `item`;
    - none of these (`redo`): build new options from the human's note and propose again (same `item`; it
      replaces the old proposal);
+   - when you send a revised version (after a pick, changes or redo), pass `changes`: one line per pin/note
+     saying what you did (up to 5 lines, 200 characters each); the human sees it as "what changed";
    - approved: the item is done. Delete the leftovers: `git branch -D option/<item-slug>/<id>` for each option.
 An item marked `(ไม่ต้องถาม)` or `(no options)` is never proposed: just build it.
