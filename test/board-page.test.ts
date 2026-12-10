@@ -375,3 +375,116 @@ describe("board page: tabs", () => {
     expect(doc2.querySelector("#tabs")!.hasAttribute("hidden")).toBe(true);
   });
 });
+
+describe("board page: proposals", () => {
+  const ready = {
+    before: { state: "ready", url: "http://localhost:5001/", framable: true },
+    after: { state: "ready", url: "http://127.0.0.1:5002/", framable: true },
+  };
+  const proposal = (over: Record<string, unknown> = {}) => ({
+    id: "q1", from: "coder", ts: 1, question: "Which sign-up layout?", item: "sign-up page (options)", base: SHA_A, path: "/register",
+    options: [
+      { id: "a", title: "Single column", pros: ["fast", "simple"], cons: ["plain"], commit: SHA_A },
+      { id: "b", title: "Two columns", pros: ["roomy"], cons: ["wide", "busy"], commit: SHA_B, files: ["src/signup.tsx"] },
+    ],
+    ...over,
+  });
+  const open = async (proposals: unknown[], answer: () => Response = () => new Response(null, { status: 204 })) => {
+    const sent: { url: string; init?: RequestInit }[] = [];
+    const page = await load(template, "http://127.0.0.1:4000/board/progress?t=x", (url, init) => {
+      if (url.startsWith("/board/progress.json")) return new Response(JSON.stringify(checklist()));
+      if (url.startsWith("/board/proposals.json")) return new Response(JSON.stringify({ proposals }));
+      if (url.includes("/answer")) { sent.push({ url, init }); return answer(); }
+      if (url.includes("/preview/")) return new Response(JSON.stringify(ready));
+      return new Response("{}", { status: 404 });
+    });
+    return { ...page, sent };
+  };
+  const button = (doc: Window["document"], scope: string, text: string) =>
+    [...doc.querySelectorAll(`${scope} button`)].find((b) => b.textContent === text) as unknown as HTMLElement;
+
+  it("proposals strip: one section per open proposal with its option boxes", async () => {
+    const { doc } = await open([proposal(), proposal({ id: "q2", question: "Approve the logo?", item: undefined, options: [proposal().options[0]] })]);
+    expect(doc.querySelector("#proposals")!.hasAttribute("hidden")).toBe(false);
+    expect(doc.querySelectorAll("[data-proposal]")).toHaveLength(2);
+    expect(texts(doc, '[data-proposal="q1"] .opt .ot')).toEqual(["Single column", "Two columns"]);
+    expect(texts(doc, '[data-proposal="q1"] .opt[data-opt="b"] .pro')).toEqual(["✓ roomy"]);
+    expect(texts(doc, '[data-proposal="q1"] .opt[data-opt="b"] .con')).toEqual(["✗ wide", "✗ busy"]);
+    expect(texts(doc, '[data-proposal="q1"] .opt[data-opt="b"] .files')).toEqual(["src/signup.tsx"]);
+    expect(doc.querySelector('[data-proposal="q1"]')!.textContent).toContain("coder");
+    expect(texts(doc, '[data-proposal="q1"] .opt[data-opt="a"] button')).toEqual(["ดูตัวอย่าง", "เลือก", "เลือก แต่ขอแก้…"]);
+    // a 1-option proposal: approve / ask for changes, no redo
+    expect(texts(doc, '[data-proposal="q2"] .opt button')).toEqual(["ดูตัวอย่าง", "อนุมัติ", "ขอแก้…"]);
+    expect(button(doc, '[data-proposal="q2"]', "ไม่เอาสักแบบ — คิดใหม่")).toBeUndefined();
+    expect(button(doc, '[data-proposal="q1"]', "ไม่เอาสักแบบ — คิดใหม่")).toBeDefined();
+  });
+
+  it("pick sends {kind:'pick', option} with JSON content-type, then shows sent", async () => {
+    const { doc, sent } = await open([proposal()]);
+    button(doc, '[data-proposal="q1"] .opt[data-opt="b"]', "เลือก").click();
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.url).toBe("/board/proposals/q1/answer?t=x");
+    expect(sent[0]!.init!.method).toBe("POST");
+    expect((sent[0]!.init!.headers as Record<string, string>)["content-type"]).toBe("application/json");
+    expect(JSON.parse(String(sent[0]!.init!.body))).toEqual({ kind: "pick", option: "b" });
+    expect(doc.querySelector('[data-proposal="q1"]')!.textContent).toContain("ส่งแล้ว — รอทีมส่งเวอร์ชันใหม่");
+    expect([...doc.querySelectorAll('[data-proposal="q1"] button')].every((b) => b.hasAttribute("disabled"))).toBe(true);
+  });
+
+  it("approve sends {kind:'approve'} for a 1-option proposal", async () => {
+    const { doc, sent } = await open([proposal({ options: [proposal().options[0]] })]);
+    button(doc, '[data-proposal="q1"]', "อนุมัติ").click();
+    await settle();
+    expect(JSON.parse(String(sent[0]!.init!.body))).toEqual({ kind: "approve" });
+  });
+
+  it("redo needs a note; sends {kind:'redo', note}", async () => {
+    const { doc, sent } = await open([proposal()]);
+    button(doc, '[data-proposal="q1"]', "ไม่เอาสักแบบ — คิดใหม่").click();
+    await settle();
+    expect(sent).toHaveLength(0);
+    const ta = doc.querySelector('[data-proposal="q1"] textarea') as unknown as HTMLTextAreaElement;
+    ta.value = "something calmer";
+    ta.dispatchEvent(new doc.defaultView!.Event("input") as unknown as Event);
+    button(doc, '[data-proposal="q1"]', "ไม่เอาสักแบบ — คิดใหม่").click();
+    await settle();
+    expect(JSON.parse(String(sent[0]!.init!.body))).toEqual({ kind: "redo", note: "something calmer" });
+  });
+
+  it("view opens the option in the detail panel with base as Before", async () => {
+    const { doc, calls } = await open([proposal()]);
+    button(doc, '[data-proposal="q1"] .opt[data-opt="b"]', "ดูตัวอย่าง").click();
+    await settle();
+    expect(calls.filter((c) => c.url.includes("/preview/"))).toEqual([{ method: "POST", url: "/board/proposals/q1/preview/b?t=x" }]);
+    expect(doc.querySelector('#pvPanel .pane[data-side="before"] iframe[src="http://localhost:5001/"]')).not.toBeNull();
+    expect(doc.querySelector('#pvPanel .pane[data-side="after"] iframe[src="http://127.0.0.1:5002/"]')).not.toBeNull();
+    expect(doc.querySelector('#pvPanel .pane[data-side="before"] .fbar')!.textContent).toContain("aaaaaaa");
+    expect(doc.querySelector('#pvPanel .pane[data-side="after"] .fbar')!.textContent).toContain("bbbbbbb");
+  });
+
+  it("⏸ marks the matching progress card and scrolls to the proposal", async () => {
+    const { doc } = await open([proposal()]);
+    expect(texts(doc, '#tree .item[data-id="s1"] .wait')).toEqual(["⏸"]);
+    expect(doc.querySelectorAll("#tree .wait")).toHaveLength(1);
+    expect(doc.querySelector('#tree .item[data-id="s2"] .wait')).toBeNull();
+  });
+
+  it("no strip in a snapshot; a 404 proposals.json hides it", async () => {
+    const { doc } = await load(snapshotHtml(template, checklist(), 1), "http://localhost/progress.html");
+    expect(doc.querySelector("#proposals")!.hasAttribute("hidden")).toBe(true);
+    expect(doc.querySelectorAll("[data-proposal]")).toHaveLength(0);
+    const { doc: doc2 } = await load(template, "http://127.0.0.1:4000/board/progress?t=x", (url) =>
+      url.startsWith("/board/progress.json") ? new Response(JSON.stringify(checklist())) : new Response("{}", { status: 404 }));
+    expect(doc2.querySelector("#proposals")!.hasAttribute("hidden")).toBe(true);
+  });
+
+  it("server error text is shown", async () => {
+    const msg = "the coder is not running — open it, then answer";
+    const { doc } = await open([proposal()], () => new Response(JSON.stringify({ error: msg }), { status: 409 }));
+    button(doc, '[data-proposal="q1"] .opt[data-opt="a"]', "เลือก").click();
+    await settle();
+    expect(doc.querySelector('[data-proposal="q1"] .pstate')!.textContent).toBe(msg);
+    expect(button(doc, '[data-proposal="q1"] .opt[data-opt="a"]', "เลือก").hasAttribute("disabled")).toBe(false);
+  });
+});
