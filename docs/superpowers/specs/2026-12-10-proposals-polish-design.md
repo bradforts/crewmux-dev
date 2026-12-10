@@ -1,6 +1,6 @@
 # Proposals polish: rounds, answered history, UI fixes, built-in demo — design
 
-Status: approved 2026-12-10 (user picked all three: demo, "what changed + round 2", pending UI fixes).
+Status: approved 2026-12-10 ("what changed + round 2" and the pending UI fixes; the built-in demo was dropped).
 Builds on `2026-12-10-propose-options-design.md`.
 
 ## Why
@@ -25,7 +25,7 @@ Trying the feature on a real project showed:
    - The empty-redo warning shows only under the redo textarea (its own element), never in the proposal state line or the pin box.
    - Answered proposals show below the open ones as one line each: "✓ อนุมัติแล้ว — <title>", "✓ เลือก <title>", "✎ ขอแก้ — <title>", "↻ ขอแบบใหม่"; clicking a line with `chosen` opens its preview (read-only: no pin box, no answer buttons). Lines older than 24 h are not shown.
 6. **Pins on the page.** The board posts `{crewmux:"pins", pins:[{n, selector}]}` to the After frame whenever pins change or the frame loads; picker.js draws a numbered badge (same red as the list) at each element's top-left corner, re-placed on scroll/resize, and removes badges not in the latest list. Hovering a pin row posts `{crewmux:"flash", n}`: the element is outlined for 1.5 s and scrolled into view. Badges never take clicks (`pointer-events: none`).
-7. **Built-in demo.** `crewmux demo` builds a throw-away project at `$XDG_CACHE_HOME/crewmux/demo` (default `~/.cache/crewmux/demo`; recreated each time), with a tiny Node web page (sign-up form), a `plan.md` whose item carries `(ให้เลือก)`, two option branches, `preview` configured, and one role `coder` run by a bundled stand-in (`templates/demo/demo-coder.mjs`, no AI, no tokens). It starts the harness like `crewmux up` and opens the board. `crewmux demo stop` runs `down` there. The stand-in: proposes 2 options at start; on pick → re-proposes the picked one alone (changes: "เลือกแบบ X"); on changes / pick-with-changes → commits a visible yellow notice on the page listing each pin's note ("แก้ตามหมุด ①: …") and re-proposes it alone with `changes` naming each pin; on redo → two new options (other colours) with changes "แบบใหม่ตามที่ขอ: <note>"; on approve → deletes `option/*` branches and says done. It never touches a real project.
+7. **Built-in demo — dropped (user, 2026-12-10).** Not built. Was: `crewmux demo` builds a throw-away project at `$XDG_CACHE_HOME/crewmux/demo` (default `~/.cache/crewmux/demo`; recreated each time), with a tiny Node web page (sign-up form), a `plan.md` whose item carries `(ให้เลือก)`, two option branches, `preview` configured, and one role `coder` run by a bundled stand-in (`templates/demo/demo-coder.mjs`, no AI, no tokens). It starts the harness like `crewmux up` and opens the board. `crewmux demo stop` runs `down` there. The stand-in: proposes 2 options at start; on pick → re-proposes the picked one alone (changes: "เลือกแบบ X"); on changes / pick-with-changes → commits a visible yellow notice on the page listing each pin's note ("แก้ตามหมุด ①: …") and re-proposes it alone with `changes` naming each pin; on redo → two new options (other colours) with changes "แบบใหม่ตามที่ขอ: <note>"; on approve → deletes `option/*` branches and says done. It never touches a real project.
 
 ## Non-goals
 No server-side dismiss of single options; no proposals in snapshots; no AI in the demo.

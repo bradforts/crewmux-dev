@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Rounds and "what changed" on revised proposals, an answered history, three board UI fixes, numbered pins drawn on the live page, and a built-in `crewmux demo`.
+**Goal:** Rounds and "what changed" on revised proposals, an answered history, three board UI fixes, numbered pins drawn on the live page. (The built-in demo was dropped at the user's request.)
 
-**Architecture:** Structured answers ride on the answer envelope; the runtime derives round / previous / answered from the in-memory proposal log; the board page renders them; picker.js draws badges on postMessage; the demo is a CLI command that builds a throw-away project and runs a bundled stand-in coder.
+**Architecture:** Structured answers ride on the answer envelope; the runtime derives round / previous / answered from the in-memory proposal log; the board page renders them; picker.js draws badges on postMessage.
 
 **Tech Stack:** TypeScript ESM, Node ≥22, zod 4, vitest, happy-dom, tmux.
 
@@ -25,7 +25,6 @@
 - `answered` must not grow unbounded in the payload (5) nor include proposals superseded without an answer.
 - Hiding options is per browser and per proposal id: a new round (new id) shows all boxes again.
 - Badges for a selector that no longer matches (page navigated) must disappear, not stick at 0,0.
-- `crewmux demo` run twice: the second run replaces the first cleanly (stops the old harness first).
 
 ---
 
@@ -57,9 +56,3 @@
 - [ ] Tests: board posts `{crewmux:"pins", pins:[{n,selector}]}` to the After frame (explicit origin) after a pick, after removing a pin, and on frame load; hovering a pin row posts `{crewmux:"flash", n}`; picker.js (in happy-dom, parent = a stub) draws one badge per matching selector with the number as text, removes badges dropped from the list and for selectors that no longer match, badges have `pointer-events:none`; it ignores these messages from a non-parent source.
 - [ ] Run → fail. Implement. Run → pass. Commit `feat(picker): numbered pins on the page; hover a pin row to flash its element`.
 
-### Task 4: `crewmux demo`
-
-**Files:** `src/cli.ts` (command + help), `src/runtime/demo.ts` (new: build the demo project), `templates/demo/` (web app, option variants, `demo-coder.mjs`, plan.md, roles/config), `docs/usage.md`, `README.md`; tests `test/demo.test.ts` (+ e2e only if cheap).
-
-- [ ] Tests: `buildDemo(dir)` creates a git repo with `main`, `option/signup/a`, `option/signup/b`, `.crewmux/` (config with preview, roles with one `coder` on the bundled stand-in, policy), `plan.md` with the `(ให้เลือก)` item; running it twice recreates it; the stand-in, driven over a fake MCP endpoint or through the real harness in an e2e, proposes 2 options at start, re-proposes the picked one alone, on changes commits a notice listing the pin notes and re-proposes with `changes`, on approve deletes `option/*`.
-- [ ] Run → fail. Implement (`crewmux demo` = build, `up` there, open the board; `crewmux demo stop` = `down` there; stop an old demo before rebuilding). Run full suite → pass. Commit `feat(cli): crewmux demo — a throw-away project to try proposals`.
