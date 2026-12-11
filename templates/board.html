@@ -15,19 +15,22 @@
 <!--board-snapshot-->
 <style>
 :root{
-  --bg:#f6f7f9;--panel:#ffffff;--ink:#16181d;--muted:#5f6673;--line:#d9dde4;--edge:#94a3b8;--code:#e2e8f0;
-  --done:#15803d;--donebg:#dcfce7;--active:#0e7490;--activebg:#cffafe;--blocked:#b91c1c;--blockedbg:#fee2e2;
-  --todo:#6b7280;--todobg:#eceef1;--info:#4338ca;--infobg:#e0e7ff;
+  --bg:#f4f5f8;--panel:#ffffff;--ink:#1d2129;--muted:#6b7280;--line:#e6e8ee;--edge:#a3adbd;--code:#eef0f4;
+  --done:#16a34a;--donebg:#e7f6ec;--active:#3b5bdb;--activebg:#ebefff;--blocked:#e03131;--blockedbg:#fdecec;
+  --todo:#8a919e;--todobg:#eff1f5;--info:#7048e8;--infobg:#f1ecff;--wait:#e8590c;--waitbg:#fff1e6;
+  --shadow:0 1px 2px rgba(16,24,40,.04),0 2px 10px rgba(16,24,40,.06);--shadow-hi:0 6px 24px rgba(16,24,40,.12);
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
-  --bg:#0f1115;--panel:#171a21;--ink:#e7e9ee;--muted:#9aa3b2;--line:#2a2f3a;--edge:#4b5563;--code:#1e2533;
-  --done:#4ade80;--donebg:#12261a;--active:#22d3ee;--activebg:#0d2429;--blocked:#f87171;--blockedbg:#2a1517;
-  --todo:#9ca3af;--todobg:#1f232b;--info:#a5b4fc;--infobg:#1c1f3a;
+  --bg:#0d0f13;--panel:#161920;--ink:#e8eaf0;--muted:#9aa2b1;--line:#252a34;--edge:#4b5563;--code:#1c212b;
+  --done:#51cf66;--donebg:#13261a;--active:#748ffc;--activebg:#1a2040;--blocked:#ff6b6b;--blockedbg:#2c1618;
+  --todo:#9ca3af;--todobg:#1e222a;--info:#b197fc;--infobg:#221c3a;--wait:#ffa94d;--waitbg:#2b1d10;
+  --shadow:0 1px 2px rgba(0,0,0,.35),0 2px 10px rgba(0,0,0,.25);--shadow-hi:0 8px 28px rgba(0,0,0,.5);
 }}
 :root[data-theme="dark"]{
-  --bg:#0f1115;--panel:#171a21;--ink:#e7e9ee;--muted:#9aa3b2;--line:#2a2f3a;--edge:#4b5563;--code:#1e2533;
-  --done:#4ade80;--donebg:#12261a;--active:#22d3ee;--activebg:#0d2429;--blocked:#f87171;--blockedbg:#2a1517;
-  --todo:#9ca3af;--todobg:#1f232b;--info:#a5b4fc;--infobg:#1c1f3a;
+  --bg:#0d0f13;--panel:#161920;--ink:#e8eaf0;--muted:#9aa2b1;--line:#252a34;--edge:#4b5563;--code:#1c212b;
+  --done:#51cf66;--donebg:#13261a;--active:#748ffc;--activebg:#1a2040;--blocked:#ff6b6b;--blockedbg:#2c1618;
+  --todo:#9ca3af;--todobg:#1e222a;--info:#b197fc;--infobg:#221c3a;--wait:#ffa94d;--waitbg:#2b1d10;
+  --shadow:0 1px 2px rgba(0,0,0,.35),0 2px 10px rgba(0,0,0,.25);--shadow-hi:0 8px 28px rgba(0,0,0,.5);
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -189,6 +192,77 @@ svg.edges.labels{z-index:2}
 .pstate.err{color:var(--blocked)}
 .wait{flex:none;margin-left:auto;cursor:pointer;font-size:.9rem}
 #pvPanel{position:static;margin-bottom:12px}
+/* Look: soft cards that float on a light shadow instead of hard borders, rounder corners, a Thai-friendly
+   type stack, airier spacing. Placed last so it restyles the rules above without moving anything. */
+body{font-family:"Inter","IBM Plex Sans Thai","Noto Sans Thai","Segoe UI","Leelawadee UI",system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.wrap{padding:28px 24px 72px}
+h1{font-size:1.75rem;font-weight:750;letter-spacing:-.015em;margin-top:6px}
+.sub{font-size:.95rem}
+.tabs{display:inline-flex;gap:2px;padding:4px;border:0;border-radius:12px;background:var(--panel);box-shadow:var(--shadow);margin-bottom:20px}
+.tabs a{border:0;margin:0;border-radius:8px;padding:6px 16px}
+.tabs a[aria-current=page]{background:var(--activebg);color:var(--active)}
+.meta{font-size:.82rem}
+.live i{box-shadow:0 0 0 3px var(--donebg)}
+.banner{border:0;border-left:4px solid var(--todo);border-radius:12px;padding:12px 16px;box-shadow:var(--shadow)}
+.nums{gap:14px;margin:16px 0}
+.num{border-color:transparent;border-left-width:4px;border-radius:14px;padding:12px 18px;min-width:150px;box-shadow:var(--shadow)}
+.num b{font-size:1.65rem;font-weight:750;letter-spacing:-.01em}
+.num span{font-weight:550}
+.canvas,.side,.oos,.list a{border-color:transparent;box-shadow:var(--shadow)}
+.list a{border-radius:14px;padding:14px 18px;transition:box-shadow .15s,transform .15s}
+.list a:hover{border-color:transparent;box-shadow:var(--shadow-hi);transform:translateY(-1px)}
+.card{border-radius:12px;box-shadow:var(--shadow)}
+.checklist{gap:20px}
+.tree{width:440px;gap:12px}
+.topic{border-color:transparent;border-radius:16px;padding:14px 14px 10px;box-shadow:var(--shadow)}
+.topic.complete{opacity:.8}
+.topic-head{font-weight:700}
+.topic-count{font-variant-numeric:tabular-nums}
+.bar{height:6px;border-radius:999px;background:var(--todobg)}
+.bar i{border-radius:999px;background:linear-gradient(90deg,var(--done),color-mix(in srgb,var(--done) 70%,#fff))}
+.item{border-radius:10px;padding:8px 10px;transition:background .12s}
+.item.sel{box-shadow:inset 3px 0 0 var(--active)}
+.panel{border-color:transparent;border-radius:16px;box-shadow:var(--shadow)}
+.ph{padding:16px 20px}
+.ph h2{font-weight:700}
+.body{padding:16px 20px}
+.seg{border-color:var(--line);border-radius:10px;padding:2px;gap:2px;background:var(--bg)}
+.seg button{border-radius:8px}
+.seg button[aria-pressed="true"]{background:var(--panel);color:var(--ink);box-shadow:var(--shadow)}
+.frame{border-color:var(--line);border-radius:12px}
+.fbar{background:var(--bg)}
+.pill,.tag{border-radius:999px;padding:1px 9px}
+.chg{border-radius:999px}
+.oos{border-radius:14px;padding:12px 18px}
+/* proposals: the one place that waits on the human, so it gets the accent ring and a bit more presence */
+.prop{border:0;border-radius:18px;padding:18px 20px;margin-bottom:16px;box-shadow:0 0 0 1.5px var(--active),var(--shadow-hi)}
+.prop h2{font-size:1.12rem;font-weight:700;line-height:1.45}
+.prop .from{font-size:.82rem}
+.prop .round{display:inline-block;background:var(--activebg);color:var(--active);border-radius:999px;padding:2px 12px;font-size:.8rem;font-weight:700}
+.prop .prev,.prop .chgs{background:var(--bg);border-radius:12px;padding:10px 14px}
+.prop .chgs{background:var(--donebg)}
+.prop .prev b,.prop .chgs b{font-weight:700;letter-spacing:.01em;margin-bottom:2px}
+.opts{gap:14px}
+.opt{border-color:var(--line);border-radius:14px;padding:14px 16px;gap:8px;transition:box-shadow .15s,border-color .15s}
+.opt:hover{border-color:transparent;box-shadow:var(--shadow-hi)}
+.opt .ot{font-weight:700}
+.opt ul{line-height:1.7}
+.opt .files{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:.74rem}
+.prop button,.pvclose,.pinbox button{border-radius:10px;padding:6px 14px;font-weight:550;background:var(--panel);transition:background .12s,border-color .12s,box-shadow .12s}
+.prop button:hover:not(:disabled),.pvclose:hover,.pinbox button:hover:not(:disabled){border-color:var(--edge)}
+.prop button.go,.pinbox button.go,.pinbox button[aria-pressed="true"]{box-shadow:var(--shadow)}
+.opt .acts .final{padding:6px 18px;box-shadow:0 2px 8px color-mix(in srgb,var(--done) 35%,transparent)}
+.opt .acts .final:hover:not(:disabled){border-color:var(--done);filter:brightness(1.06)}
+.opt .acts .final.armed{box-shadow:0 0 0 3px var(--activebg),0 2px 8px color-mix(in srgb,var(--active) 35%,transparent)}
+.prop button.small{border-color:transparent;background:none}
+.prop button.small:hover{background:var(--todobg)}
+.pin input,.pinbox textarea,.redo textarea{border-radius:10px;padding:7px 10px;transition:border-color .12s,box-shadow .12s}
+.pin input:focus,.pinbox textarea:focus,.redo textarea:focus{outline:0;border-color:var(--active);box-shadow:0 0 0 3px var(--activebg)}
+.pin b{min-width:1.7em;line-height:1.7em;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+#ansList{flex-direction:row;flex-wrap:wrap;gap:6px 8px;margin:4px 0 16px}
+#ansList .ans{background:var(--panel);border-radius:999px;padding:4px 12px;font-size:.8rem;box-shadow:var(--shadow);text-decoration:none}
+#ansList button.ans{text-decoration:none}
+#ansList button.ans:hover{color:var(--ink);box-shadow:var(--shadow-hi)}
 @media (max-width:900px){
   .checklist{flex-direction:column}
   .tree{width:auto;align-self:stretch}
