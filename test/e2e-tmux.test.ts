@@ -17,10 +17,10 @@ import type { HarnessEvent } from "../src/protocol/index.js";
 const hasTmux = (() => { try { execFileSync("tmux", ["-V"]); return true; } catch { return false; } })();
 const FAKE = resolve(import.meta.dirname, "fixtures/fake-agent.mjs");
 const PROBE = resolve(import.meta.dirname, "fixtures/paste-probe.mjs");
-const SESSION = "crewmux-e2e";
+const SESSION = "crewmux-leap-e2e";
 const REPO = resolve(import.meta.dirname, "..");
 const CLI = `${REPO}/node_modules/.bin/tsx ${REPO}/src/cli.ts`; // what the tmux key bindings run
-process.env.CREWMUX_TMUX_SOCKET = `agent-test-${process.pid}`; // private tmux server — never the user's
+process.env.CREWMUX_LEAP_TMUX_SOCKET = `agent-test-${process.pid}`; // private tmux server — never the user's
 
 const waitFor = async (what: string, fn: () => Promise<boolean> | boolean, ms = 8000) => {
   const end = Date.now() + ms;
@@ -39,28 +39,28 @@ describe.skipIf(!hasTmux)("e2e: native CLIs in tmux, talking through the harness
 
   beforeAll(async () => {
     root = mkdtempSync(join(tmpdir(), "harness-e2e-"));
-    // Browser stand-in for `crewmux board` (C-b B): records the URL instead of opening anything.
+    // Browser stand-in for `crewmux-leap board` (C-b B): records the URL instead of opening anything.
     // Set before the tmux server starts so run-shell inherits it, like a user's $BROWSER.
     writeFileSync(join(root, "browser.sh"), `#!/bin/sh\necho "$1" >> "${root}/opened.txt"\n`);
     chmodSync(join(root, "browser.sh"), 0o755);
     process.env.BROWSER = join(root, "browser.sh");
-    cpSync(resolve(import.meta.dirname, "../templates/.crewmux/prompts"), join(root, ".crewmux/prompts"), { recursive: true });
-    mkdirSync(join(root, ".crewmux/agents"), { recursive: true });
-    writeFileSync(join(root, ".crewmux/config.yaml"), "version: 1\nproject: e2e\ndelivery: { pasteDelayMs: 50 }\ncompact: { minIntervalMinutes: 10 }\n");
-    writeFileSync(join(root, ".crewmux/policy.yaml"), "paths: { deny: ['*.env'] }\n");
+    cpSync(resolve(import.meta.dirname, "../templates/.agents/prompts"), join(root, ".agents/prompts"), { recursive: true });
+    mkdirSync(join(root, ".agents/agents"), { recursive: true });
+    writeFileSync(join(root, ".agents/config.yaml"), "version: 1\nproject: e2e\ndelivery: { pasteDelayMs: 50 }\ncompact: { minIntervalMinutes: 10 }\n");
+    writeFileSync(join(root, ".agents/policy.yaml"), "paths: { deny: ['*.env'] }\n");
     // The fake agent declares compaction and a usage file in YAML, like any custom CLI would.
-    writeFileSync(join(root, ".crewmux/agents/fake.yaml"), [
+    writeFileSync(join(root, ".agents/agents/fake.yaml"), [
       "id: fake", "kind: custom", `command: ${FAKE}`, // executable (shebang), so CLI flags follow it like a real CLI's
       "cli:", "  session: { new: ['--sid', '{id}'], resume: ['--sid', '{id}'] }",
       "  compact: { command: '/compact', focusMode: message }", // like Claude: a bare slash command, focus sent as a message
       `  usage: { file: '${root}/usage-{id}.txt', pattern: 'tokens=(\\d+)', window: 100000 }`, "",
     ].join("\n"));
     // Records the bytes its pane receives, with bracketed paste on — the only way to tell a paste from typed keys.
-    writeFileSync(join(root, ".crewmux/agents/probe.yaml"), [
+    writeFileSync(join(root, ".agents/agents/probe.yaml"), [
       "id: probe", "kind: custom", `command: ${PROBE}`,
       "cli:", "  compact: { command: '/compact', focusMode: message }", "",
     ].join("\n"));
-    writeFileSync(join(root, ".crewmux/roles.yaml"), "roles:\n  planner: { agent: fake, prompt: planner.md }\n  coder: { agent: fake, prompt: coder.md }\n" +
+    writeFileSync(join(root, ".agents/roles.yaml"), "roles:\n  planner: { agent: fake, prompt: planner.md }\n  coder: { agent: fake, prompt: coder.md }\n" +
       "  coordinator: { agent: fake, autostart: false, watch: { messages: 2, minutes: 10, quietMinutes: 30 } }\n");
     await tmux.newSession(SESSION, "harness", root, ["sleep", "600"]);
     await tmux.runAll(chromeCommands({ cli: CLI, cwd: root })); // must be accepted by real tmux
@@ -68,11 +68,11 @@ describe.skipIf(!hasTmux)("e2e: native CLIs in tmux, talking through the harness
     harness = new Harness(loadConfig(root), { tmuxSession: SESSION, watchIntervalMs: 200, usageIntervalMs: 200, wakeIntervalMs: 200, panelArgv: ["cat"] });
     harness.bus.subscribe((e) => events.push(e));
     await harness.start();
-    control = await startControlServer(harness, join(root, ".crewmux"));
+    control = await startControlServer(harness, join(root, ".agents"));
   });
 
   afterAll(async () => {
-    await stopControlServer(control, join(root, ".crewmux"));
+    await stopControlServer(control, join(root, ".agents"));
     await harness?.stop();
     await tmux.killServer();
   });
@@ -106,7 +106,7 @@ describe.skipIf(!hasTmux)("e2e: native CLIs in tmux, talking through the harness
     const tab = await tmux.tmux("display-message", "-p", "-t", coder.window, "#{E:window-status-format}");
     expect(tab).toContain("✉1");
     const title = await tmux.tmux("display-message", "-p", "-t", coder.window, "#{E:set-titles-string}");
-    expect(title).toBe("crewmux · e2e · coder");
+    expect(title).toBe("crewmux-leap · e2e · coder");
     // looking at the window clears it (after-select-window hook)
     await tmux.tmux("select-window", "-t", coder.window);
     await waitFor("badge cleared", async () => (await tmux.getOption("window", coder.window, "@unread")) === "0");
@@ -143,33 +143,33 @@ describe.skipIf(!hasTmux)("e2e: native CLIs in tmux, talking through the harness
   });
 
   it("add at runtime: a role written to roles.yaml AFTER start opens via the control socket", async () => {
-    writeFileSync(join(root, ".crewmux/roles.yaml"), "roles:\n  planner: { agent: fake, prompt: planner.md }\n  coder: { agent: fake, prompt: coder.md }\n  tester: { agent: fake, autostart: false }\n");
-    await sendControl(join(root, ".crewmux"), { action: "open", role: "tester" });
+    writeFileSync(join(root, ".agents/roles.yaml"), "roles:\n  planner: { agent: fake, prompt: planner.md }\n  coder: { agent: fake, prompt: coder.md }\n  tester: { agent: fake, autostart: false }\n");
+    await sendControl(join(root, ".agents"), { action: "open", role: "tester" });
     const tester = harness.sessions.byRole("tester")!;
     expect(tester.status).toBe("running");
     await waitFor("tester ready", async () => (await tmux.capturePane(tester.pane)).includes("ready role=tester"));
-    const status = (await sendControl(join(root, ".crewmux"), { action: "status" })) as { role: string; status: string }[];
+    const status = (await sendControl(join(root, ".agents"), { action: "status" })) as { role: string; status: string }[];
     expect(status.find((r) => r.role === "tester")?.status).toBe("running");
     // status reflects roles.yaml as it is now, not as it was at start
-    writeFileSync(join(root, ".crewmux/roles.yaml"), "roles:\n  planner: { agent: fake, prompt: planner.md }\n  coder: { agent: fake, prompt: coder.md }\n  tester: { agent: fake, autostart: false }\n  newbie: { agent: fake, autostart: false }\n");
-    const again = (await sendControl(join(root, ".crewmux"), { action: "status" })) as { role: string; status: string }[];
+    writeFileSync(join(root, ".agents/roles.yaml"), "roles:\n  planner: { agent: fake, prompt: planner.md }\n  coder: { agent: fake, prompt: coder.md }\n  tester: { agent: fake, autostart: false }\n  newbie: { agent: fake, autostart: false }\n");
+    const again = (await sendControl(join(root, ".agents"), { action: "status" })) as { role: string; status: string }[];
     expect(again.find((r) => r.role === "newbie")?.status).toBe("stopped");
   });
 
   it("remove at runtime: close kills the window and revokes access; unknown role errors clearly", async () => {
     const tester = harness.sessions.byRole("tester")!;
-    await sendControl(join(root, ".crewmux"), { action: "close", role: "tester" });
+    await sendControl(join(root, ".agents"), { action: "close", role: "tester" });
     expect(harness.sessions.get(tester.id)?.status).toBe("exited");
     expect((await tmux.listPanes(SESSION)).has(tester.pane)).toBe(false);
     const indexes = (await tmux.tmux("list-windows", "-t", SESSION, "-F", "#{window_index}")).split("\n");
     expect(indexes).toEqual(indexes.map((_, i) => String(i))); // no gaps: Alt-<n> still lines up
-    await expect(sendControl(join(root, ".crewmux"), { action: "close", role: "tester" })).rejects.toThrow(/not running/);
-    await expect(sendControl(join(root, ".crewmux"), { action: "open", role: "ghost" })).rejects.toThrow(/unknown role "ghost"/);
+    await expect(sendControl(join(root, ".agents"), { action: "close", role: "tester" })).rejects.toThrow(/not running/);
+    await expect(sendControl(join(root, ".agents"), { action: "open", role: "ghost" })).rejects.toThrow(/unknown role "ghost"/);
   });
 
   it("restart: one harness-side step — new session, same role, config re-read", async () => {
     const before = harness.sessions.byRole("planner")!;
-    await sendControl(join(root, ".crewmux"), { action: "restart", role: "planner" });
+    await sendControl(join(root, ".agents"), { action: "restart", role: "planner" });
     const after = harness.sessions.byRole("planner")!;
     expect(after.id).not.toBe(before.id);
     expect(harness.sessions.get(before.id)?.status).toBe("exited");
@@ -208,16 +208,16 @@ describe.skipIf(!hasTmux)("e2e: native CLIs in tmux, talking through the harness
   it("a compaction that never shrinks the context is reported instead of believed", async () => {
     // Its own project (and harness) so the short verification window stays out of the other tests.
     const root2 = mkdtempSync(join(tmpdir(), "harness-verify-"));
-    mkdirSync(join(root2, ".crewmux/agents"), { recursive: true });
-    writeFileSync(join(root2, ".crewmux/config.yaml"), "version: 1\nproject: verify\ndelivery: { pasteDelayMs: 50 }\ncompact: { minIntervalMinutes: 0, verifySeconds: 1 }\n");
-    writeFileSync(join(root2, ".crewmux/agents/fake.yaml"), [
+    mkdirSync(join(root2, ".agents/agents"), { recursive: true });
+    writeFileSync(join(root2, ".agents/config.yaml"), "version: 1\nproject: verify\ndelivery: { pasteDelayMs: 50 }\ncompact: { minIntervalMinutes: 0, verifySeconds: 1 }\n");
+    writeFileSync(join(root2, ".agents/agents/fake.yaml"), [
       "id: fake", "kind: custom", `command: ${FAKE}`,
       "cli:", "  session: { new: ['--sid', '{id}'], resume: ['--sid', '{id}'] }",
       "  compact: { command: '/compact' }",
       `  usage: { file: '${root2}/usage-{id}.txt', pattern: 'tokens=(\\d+)', window: 100000 }`, "",
     ].join("\n"));
-    writeFileSync(join(root2, ".crewmux/policy.yaml"), "paths: { deny: [] }\n");
-    writeFileSync(join(root2, ".crewmux/roles.yaml"), "roles:\n  writer: { agent: fake }\n");
+    writeFileSync(join(root2, ".agents/policy.yaml"), "paths: { deny: [] }\n");
+    writeFileSync(join(root2, ".agents/roles.yaml"), "roles:\n  writer: { agent: fake }\n");
     const second = new Harness(loadConfig(root2), { tmuxSession: SESSION, watchIntervalMs: 200, usageIntervalMs: 200 });
     const seen: HarnessEvent[] = [];
     second.bus.subscribe((e) => seen.push(e));
@@ -238,7 +238,7 @@ describe.skipIf(!hasTmux)("e2e: native CLIs in tmux, talking through the harness
   });
 
   it("compact is typed as keys, never pasted: a CLI in bracketed-paste mode gets a bare /compact line", async () => {
-    writeFileSync(join(root, ".crewmux/roles.yaml"), [
+    writeFileSync(join(root, ".agents/roles.yaml"), [
       "roles:", "  planner: { agent: fake, prompt: planner.md }", "  coder: { agent: fake, prompt: coder.md }",
       "  tester: { agent: fake, autostart: false }", "  newbie: { agent: fake, autostart: false }",
       "  probe: { agent: probe, autostart: false }", "",
@@ -287,13 +287,13 @@ describe.skipIf(!hasTmux)("e2e: native CLIs in tmux, talking through the harness
     expect(data.columns.map((c: { title: string }) => c.title)).toEqual(expect.arrayContaining(["planner", "coder", "tester"]));
     expect((await fetch(`${url.origin}/board/team.json`)).status).toBe(401);
     // the token file the sidebar reads is private to the user
-    expect(statSync(join(root, ".crewmux/state/board-view.json")).mode & 0o777).toBe(0o600);
+    expect(statSync(join(root, ".agents/state/board-view.json")).mode & 0o777).toBe(0o600);
   });
 
-  it("Ctrl-b B / crewmux board open progress once the coordinator has written it, team before that", async () => {
+  it("Ctrl-b B / crewmux-leap board open progress once the coordinator has written it, team before that", async () => {
     expect(harness.boardUrl()).toContain("/board/team?t=");
-    const file = join(root, ".crewmux/state/boards/progress.json");
-    mkdirSync(join(root, ".crewmux/state/boards"), { recursive: true });
+    const file = join(root, ".agents/state/boards/progress.json");
+    mkdirSync(join(root, ".agents/state/boards"), { recursive: true });
     writeFileSync(file, JSON.stringify({ name: "progress", title: "Progress", updatedAt: 1, updatedBy: "coordinator", columns: [{ id: "c1", title: "Build", cards: [{ id: "a", title: "A", status: "todo" }] }] }));
     try {
       expect(harness.boardUrl()).toContain("/board/progress?t=");
@@ -369,7 +369,7 @@ describe.skipIf(!hasTmux)("e2e: native CLIs in tmux, talking through the harness
     // async: the control server the CLI talks to runs in this very process
     const run = async (...args: string[]) =>
       (await promisify(execFile)(`${REPO}/node_modules/.bin/tsx`, [`${REPO}/src/cli.ts`, "board", "export", ...args], { cwd: root, encoding: "utf8", timeout: 20000 })).stdout;
-    const token = JSON.parse(readFileSync(join(root, ".crewmux/state/board-view.json"), "utf8")).token as string;
+    const token = JSON.parse(readFileSync(join(root, ".agents/state/board-view.json"), "utf8")).token as string;
     // team lives in the running harness → fetched over the control socket; --out picks the file
     const teamOut = join(root, "exports/team.html");
     expect(await run("team", "--out", teamOut)).toContain(teamOut);
@@ -377,10 +377,10 @@ describe.skipIf(!hasTmux)("e2e: native CLIs in tmux, talking through the harness
     expect(team).toContain('id="board-snapshot"');
     expect(team).toContain('"name":"team"');
     expect(team).not.toContain(token);
-    // plan comes from plan.md on disk; default path .crewmux/boards/plan-<yyyymmdd-hhmm>.html
+    // plan comes from plan.md on disk; default path .agents/boards/plan-<yyyymmdd-hhmm>.html
     const printed = await run("plan");
     const file = /exported board plan: (.+\.html)$/m.exec(printed)![1]!;
-    expect(file).toMatch(/\.crewmux\/boards\/plan-\d{8}-\d{4}\.html$/);
+    expect(file).toMatch(/\.agents\/boards\/plan-\d{8}-\d{4}\.html$/);
     const plan = readFileSync(file, "utf8");
     expect(plan).toContain('"title":"E2E plan"');
     expect(plan).not.toContain(token);
@@ -400,7 +400,7 @@ describe.skipIf(!hasTmux)("e2e: native CLIs in tmux, talking through the harness
   it("watch: woken for the history once its CLI has connected; read_messages drains it; after 2 new messages one more wake", { timeout: 30000 }, async () => {
     const history = events.filter((e) => e.type === "message" && e.envelope.from !== "coordinator").length;
     expect(history).toBeGreaterThanOrEqual(2); // enough unread messages for a wake on opening
-    writeFileSync(join(root, ".crewmux/roles.yaml"), rolesWithCoordinator(", watch: { messages: 2, minutes: 10, quietMinutes: 30 }"));
+    writeFileSync(join(root, ".agents/roles.yaml"), rolesWithCoordinator(", watch: { messages: 2, minutes: 10, quietMinutes: 30 }"));
     const coordinator = await harness.launch("coordinator", { reload: true });
     if (!harness.sessions.byRole("coder")) await harness.launch("coder"); // it quit in an earlier test
     const coder = harness.sessions.byRole("coder")!;
@@ -439,7 +439,7 @@ describe.skipIf(!hasTmux)("e2e: native CLIs in tmux, talking through the harness
   });
 
   it("watch removed on reload → read_messages refused", { timeout: 20000 }, async () => {
-    writeFileSync(join(root, ".crewmux/roles.yaml"), rolesWithCoordinator(""));
+    writeFileSync(join(root, ".agents/roles.yaml"), rolesWithCoordinator(""));
     const coordinator = await harness.restart("coordinator");
     await waitFor("coordinator ready again", async () => (await tmux.capturePane(coordinator.pane)).includes("ready role=coordinator"));
     await tmux.pasteAndSubmit(coordinator.pane, "/read", 50);
@@ -448,7 +448,7 @@ describe.skipIf(!hasTmux)("e2e: native CLIs in tmux, talking through the harness
   });
 
   it("every event was persisted to SQLite", async () => {
-    const store = new EventStore(openDb(join(root, ".crewmux/state/harness.db")));
+    const store = new EventStore(openDb(join(root, ".agents/state/harness.db")));
     const types = store.replay(harness.runId).map((e) => e.type);
     expect(types).toEqual(events.map((e) => e.type));
     expect(store.latestRunId()).toBe(harness.runId);
@@ -469,11 +469,11 @@ describe("e2e: live before/after previews of a board card, served by the harness
   it("POST starts both commits; each serves its own version; harness.stop() leaves nothing listening", { timeout: 60000 }, async () => {
     root = mkdtempSync(join(tmpdir(), "harness-e2e-preview-"));
     git(root, "init", "-q", "-b", "main");
-    mkdirSync(join(root, ".crewmux/agents"), { recursive: true });
-    writeFileSync(join(root, ".crewmux/.gitignore"), "state/\n");
-    writeFileSync(join(root, ".crewmux/config.yaml"), `version: 1\nproject: e2e-preview\npreview:\n  command: "node ${APP}"\n`);
-    writeFileSync(join(root, ".crewmux/roles.yaml"), "roles: {}\n");
-    writeFileSync(join(root, ".crewmux/policy.yaml"), "paths: { deny: [] }\n");
+    mkdirSync(join(root, ".agents/agents"), { recursive: true });
+    writeFileSync(join(root, ".agents/.gitignore"), "state/\n");
+    writeFileSync(join(root, ".agents/config.yaml"), `version: 1\nproject: e2e-preview\npreview:\n  command: "node ${APP}"\n`);
+    writeFileSync(join(root, ".agents/roles.yaml"), "roles: {}\n");
+    writeFileSync(join(root, ".agents/policy.yaml"), "paths: { deny: [] }\n");
     const commit = (marker: string) => {
       writeFileSync(join(root, "marker.txt"), `${marker}\n`);
       git(root, "add", ".");
@@ -488,8 +488,8 @@ describe("e2e: live before/after previews of a board card, served by the harness
       preview: { changes: [{ kind: "changed", text: "new button" }], path: "/", ...sides },
     });
     const writeBoard = (sides: { before?: string; after?: string }) => {
-      mkdirSync(join(root, ".crewmux/state/boards"), { recursive: true });
-      writeFileSync(join(root, ".crewmux/state/boards/review.json"), JSON.stringify({
+      mkdirSync(join(root, ".agents/state/boards"), { recursive: true });
+      writeFileSync(join(root, ".agents/state/boards/review.json"), JSON.stringify({
         name: "review", updatedAt: Date.now(), updatedBy: "coder", layout: "checklist", title: "Review",
         kpis: [], edges: [], columns: [{ id: "c", title: "Done", cards: [card(sides)] }],
       }));
@@ -498,10 +498,10 @@ describe("e2e: live before/after previews of a board card, served by the harness
 
     const events: HarnessEvent[] = [];
     const previewDir = join(mkdtempSync(join(tmpdir(), "harness-e2e-cache-")), "previews"); // never the real ~/.cache
-    harness = new Harness(loadConfig(root), { tmuxSession: "crewmux-e2e-preview-unused", previewDir });
+    harness = new Harness(loadConfig(root), { tmuxSession: "crewmux-leap-e2e-preview-unused", previewDir });
     harness.bus.subscribe((e) => events.push(e));
     await harness.start();
-    const token = JSON.parse(readFileSync(join(root, ".crewmux/state/board-view.json"), "utf8")).token as string;
+    const token = JSON.parse(readFileSync(join(root, ".agents/state/board-view.json"), "utf8")).token as string;
     const url = new URL(harness.boardUrl("review"));
     const api = `${url.origin}/board/review/preview/login?t=${token}`;
 
@@ -518,7 +518,7 @@ describe("e2e: live before/after previews of a board card, served by the harness
     expect(await (await fetch(status.after.url!)).text()).toBe("app after-v2");
     const ports = [status.before.url!, status.after.url!].map((u) => Number(new URL(u).port));
     expect(readdirSync(previewDir).sort()).toEqual(expect.arrayContaining([before.slice(0, 12), after.slice(0, 12)])); // outside the project
-    expect(existsSync(join(root, ".crewmux/state/previews"))).toBe(false);
+    expect(existsSync(join(root, ".agents/state/previews"))).toBe(false);
     expect(events.filter((e) => e.type === "preview.started").map((e) => e.type === "preview.started" && e.sha).sort()).toEqual([before, after].sort());
 
     // A board update that no longer shows "before" prunes its preview.

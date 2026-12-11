@@ -32,14 +32,14 @@ import { changedFiles, resolveCommit } from "../workspace/git.js";
 
 
 export interface HarnessOptions {
-  tmuxSession: string; // must already exist — `crewmux up` creates it with the harness in window 0
+  tmuxSession: string; // must already exist — `crewmux-leap up` creates it with the harness in window 0
   log?: (line: string) => void;
   watchIntervalMs?: number;
   usageIntervalMs?: number; // how often context usage is re-read from the CLIs' session files (default 20 s)
   debug?: boolean; // log every MCP call (method + tool name) in the harness window
   /** Command for the sidebar pane in each agent window (`agent panel`); omitted = no sidebar. */
   panelArgv?: string[];
-  dbFile?: string; // default .crewmux/state/harness.db
+  dbFile?: string; // default .agents/state/harness.db
   /** Where preview worktrees, logs and pid files go (tests); default defaultPreviewDir (user cache). */
   previewDir?: string;
   wakeIntervalMs?: number; // how often watcher roles (coordinator) are checked for a due wake (default 30 s)
@@ -217,7 +217,7 @@ export class Harness {
     await tmux.setOption("pane", pane, "@label", [role, vendor, model].filter(Boolean).join(" · "));
     if (!this.opts.panelArgv) return;
     const panel = await tmux.splitLeft(pane, this.config.root, this.opts.panelArgv,
-      { CREWMUX_HOME: this.config.dir, CREWMUX_RUN_ID: this.runId, CREWMUX_VIEWER: role }, PANEL_COLUMNS);
+      { CREWMUX_LEAP_HOME: this.config.dir, CREWMUX_LEAP_RUN_ID: this.runId, CREWMUX_LEAP_VIEWER: role }, PANEL_COLUMNS);
     await tmux.setOption("pane", panel, "@label", "harness");
     // tmux resizes panes proportionally; pin the sidebar so the agent gets all extra width.
     await tmux.setWindowHook(window, "window-resized", `resize-pane -t ${panel} -x ${PANEL_COLUMNS}`);
@@ -241,7 +241,7 @@ export class Harness {
     return this.launch(role, { fresh, reload: true });
   }
 
-  /** Board URL with the view token, for `crewmux board` / Ctrl-b B: by default `progress` once it exists, else `team`. */
+  /** Board URL with the view token, for `crewmux-leap board` / Ctrl-b B: by default `progress` once it exists, else `team`. */
   boardUrl(name?: string): string {
     name ??= this.boards.get(PROGRESS_BOARD) ? PROGRESS_BOARD : TEAM_BOARD;
     if (!BoardName.safeParse(name).success) throw new Error(`"${name}" is not a board name (lowercase letters, digits and "-")`);
@@ -254,10 +254,10 @@ export class Harness {
     return teamBoard({ project: this.config.project.project, roles, events: this.store?.replay(this.runId) ?? [], now: Date.now() });
   }
 
-  /** A board's current data (team, plan or authored), for `crewmux board export`. */
+  /** A board's current data (team, plan or authored), for `crewmux-leap board export`. */
   board(name: string): Board {
     const b = BoardName.safeParse(name).success ? this.boards.get(name) : undefined;
-    if (!b) throw new Error(`no board named "${name}" — \`crewmux board\` shows all boards`);
+    if (!b) throw new Error(`no board named "${name}" — \`crewmux-leap board\` shows all boards`);
     return b;
   }
 
@@ -295,7 +295,7 @@ export class Harness {
     await this.previews.prune(this.keptShas());
   }
 
-  /** Every role in roles.yaml (as it is on disk now) with its current status, for `crewmux status`. */
+  /** Every role in roles.yaml (as it is on disk now) with its current status, for `crewmux-leap status`. */
   status(): { role: string; agent: string; status: string; window?: string }[] {
     let roles = this.config.roles;
     try {
@@ -314,7 +314,7 @@ export class Harness {
     if (this.usageTimer) clearInterval(this.usageTimer);
     if (this.wakeTimer) clearInterval(this.wakeTimer);
     if (this.sweepTimer) clearInterval(this.sweepTimer);
-    // First, alongside the window kills (`crewmux down` gives this process a few seconds): no preview
+    // First, alongside the window kills (`crewmux-leap down` gives this process a few seconds): no preview
     // program or worktree outlives the run, and from now on the board page cannot start one.
     const previews = this.previews?.stopAll().catch((err: unknown) => this.warn("stopping previews", err));
     for (const s of this.sessions.list()) {

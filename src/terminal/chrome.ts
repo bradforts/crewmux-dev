@@ -1,6 +1,6 @@
 /**
  * The harness frame, as raw tmux commands (pure — tested by comparing output).
- * Each project runs its own tmux server (`-L crewmux-<project>`), so everything is set globally (-g)
+ * Each project runs its own tmux server (`-L crewmux-leap-<project>`), so everything is set globally (-g)
  * on that server: window options then apply to every window, and bindings can't leak into other projects.
  * Top status line = role tabs; left pane in each agent window = `agent panel`.
  * State comes from user options the harness sets: window @dot @color @vendor @unread, session @asks @ask_role.
@@ -23,7 +23,7 @@ export const THEME = {
 export interface ChromeInput {
   /** Shell command that runs this CLI, e.g. "/usr/bin/node /…/dist/cli.js" (already shell-quoted). */
   cli: string;
-  /** Project root — the CLI finds .crewmux/ from here. Must not contain a single quote. */
+  /** Project root — the CLI finds .agents/ from here. Must not contain a single quote. */
   cwd: string;
 }
 
@@ -63,9 +63,9 @@ export function chromeCommands({ cli, cwd }: ChromeInput): string[][] {
     set("pane-active-border-style", `fg=${THEME.barHi}`),
     set("mouse", "on"),
     set("renumber-windows", "on"), // closing an agent must not leave a gap behind Alt-<n>
-    // Terminal tab/window title (Windows Terminal, VS Code, …): "crewmux · <project> · <agent>".
+    // Terminal tab/window title (Windows Terminal, VS Code, …): "crewmux-leap · <project> · <agent>".
     set("set-titles", "on"),
-    set("set-titles-string", "crewmux · #{s/^crewmux-//:session_name} · #W"),
+    set("set-titles-string", "crewmux-leap · #{s/^crewmux-leap-//:session_name} · #W"),
     // Seeing a window clears its unread badge.
     ["set-hook", "-g", "after-select-window", "set-option -w @unread 0"],
     ...bindings,

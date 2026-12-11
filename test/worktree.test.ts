@@ -14,7 +14,7 @@ describe("worktree isolation", () => {
     writeFileSync(join(repo, "a.txt"), "x");
     git(repo, "add", ".");
     git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init");
-    const agentDir = join(repo, ".crewmux");
+    const agentDir = join(repo, ".agents");
 
     const first = await createWorktree(repo, agentDir, "r_1", "coder", "main");
     const second = await createWorktree(repo, agentDir, "r_2", "coder", "main");

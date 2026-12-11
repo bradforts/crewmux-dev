@@ -10,7 +10,7 @@ function writeAtomic(file: string, data: string, mode?: number): void {
   renameSync(tmp, file);
 }
 
-/** Authored boards: one JSON file per board in .crewmux/state/boards/<name>.json. */
+/** Authored boards: one JSON file per board in .agents/state/boards/<name>.json. */
 export class BoardStore {
   constructor(private readonly dir: string) {}
 

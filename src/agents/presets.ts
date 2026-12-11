@@ -37,7 +37,7 @@ export const PRESETS: Partial<Record<AgentDefinition["kind"], { command: string;
           path: ".grok/config.toml", // Grok reads project config and expands ${VAR}
           content: [
             `[mcp_servers.${HARNESS_MCP_NAME}]`,
-            "# added by crewmux — values come from the agent window's environment",
+            "# added by crewmux-leap — values come from the agent window's environment",
             `url = "\${${HARNESS_ENV.url}}"`,
             "enabled = true",
             `headers = { Authorization = "Bearer \${${HARNESS_ENV.token}}" }`,

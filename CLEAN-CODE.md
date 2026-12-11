@@ -1,9 +1,9 @@
-# CLEAN-CODE — code rules for crewmux
+# CLEAN-CODE — code rules for crewmux-leap
 
 Read this before changing code in this repo — humans and agents alike.
-crewmux's own `clean-code` role can review against it: add `../CLEAN-CODE.md` to
+crewmux-leap's own `clean-code` role can review against it: add `../CLEAN-CODE.md` to
 `roles.yaml → clean-code.rules`. Generic rules for any project live in
-`templates/.crewmux/rules/clean-code.md`; this file only holds rules specific to this repo.
+`templates/.agents/rules/clean-code.md`; this file only holds rules specific to this repo.
 
 Review severities: **[BLOCKER]** do not merge · **[MAJOR]** fix before merge · **[MINOR]** suggestion.
 
@@ -30,7 +30,7 @@ disagree, the test wins.
 
 - `core` and `bridge` must not know that Claude, Codex or tmux exist. Vendor specifics live in
   `agents/` (launchers + `presets.ts`); tmux specifics live in `terminal/`.
-- **crewmux never wraps or re-renders a vendor's UI.** A launcher may only add flags, env and MCP
+- **crewmux-leap never wraps or re-renders a vendor's UI.** A launcher may only add flags, env and MCP
   wiring to the real CLI. No output parsing, no screen scraping.
 - A new import direction means changing `ALLOWED` with the reason in the PR — never a quiet cross-layer import.
 
@@ -64,12 +64,12 @@ disagree, the test wins.
 - Paths from agents must be relative and are checked with `realpathSync` to stay inside the
   worktree (`..` and symlinks), then go through `PathPolicy`.
 - Tokens travel only in the agent window's environment — never argv, config files or logs
-  (`launchers.test.ts` checks this). Config files crewmux writes contain `${VAR}` placeholders only.
+  (`launchers.test.ts` checks this). Config files crewmux-leap writes contain `${VAR}` placeholders only.
 - Never edit the user's global CLI configs (`~/.claude*`, `~/.codex/config.toml`, `~/.grok/config.toml`).
   Inject through flags, or through a project-level file declared in a `cli.mcp.file` spec.
 - Never use the user's tmux server. Every tmux command goes through `terminal/tmux.ts`, which always
-  adds `-L <socket>`. Tests set `CREWMUX_TMUX_SOCKET` to a private server and call `killServer()` at the end.
-- No secrets in code, `.crewmux/`, logs, events, fixtures or error messages. Config holds env var **names** only.
+  adds `-L <socket>`. Tests set `CREWMUX_LEAP_TMUX_SOCKET` to a private server and call `killServer()` at the end.
+- No secrets in code, `.agents/`, logs, events, fixtures or error messages. Config holds env var **names** only.
 - Every security check has a negative test (see `test/bridge.test.ts`).
 
 ## 6. Errors — [MAJOR]
@@ -110,7 +110,7 @@ disagree, the test wins.
    cannot express (as Claude's JSON `--mcp-config` and Codex's TOML `-c` overrides do).
 3. Take flags from `--help` of the installed version — never guess. Add argv tests, including
    "token not in argv".
-4. Smoke: `CREWMUX_DEBUG=1 crewmux up <role>` must show `mcp <role> tools/list` in the harness window;
+4. Smoke: `CREWMUX_LEAP_DEBUG=1 crewmux-leap up <role>` must show `mcp <role> tools/list` in the harness window;
    close + open must resume the conversation.
 
 ## 10. Before committing

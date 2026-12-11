@@ -166,7 +166,7 @@ export const BoardSummary = z.object({
 });
 export type BoardSummary = z.infer<typeof BoardSummary>;
 
-/** Where the running harness serves boards; written 0600 to .crewmux/state so the sidebar can show it. */
+/** Where the running harness serves boards; written 0600 to .agents/state so the sidebar can show it. */
 export const BoardView = z.object({ runId: z.string(), origin: z.string(), token: z.string() });
 export type BoardView = z.infer<typeof BoardView>;
 

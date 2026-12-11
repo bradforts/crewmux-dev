@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /**
- * The crewmux manuals, served to agents through the `guide` MCP tool so they can walk the
+ * The crewmux-leap manuals, served to agents through the `guide` MCP tool so they can walk the
  * user through setup instead of the user reading docs. Read from the installed repo (one source).
  */
 export const GUIDE_FILES = {

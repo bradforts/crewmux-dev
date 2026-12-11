@@ -22,7 +22,7 @@ export const HarnessEvent = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("session.compact"), role: z.string(), by: z.string(), focus: z.string().optional() }),
   /** The context never shrank after a compaction was sent — the CLI most likely never ran it. */
   z.object({ ...base, type: z.literal("session.compact.failed"), role: z.string(), waitedMs: z.number(), tokens: z.number().optional() }),
-  /** An authored board was written (content lives in .crewmux/state/boards/<name>.json). `by` = writing role. */
+  /** An authored board was written (content lives in .agents/state/boards/<name>.json). `by` = writing role. */
   z.object({ ...base, type: z.literal("board.updated"), name: z.string(), by: z.string() }),
   /** The harness nudged a watcher role (coordinator) to run a coordination round. */
   z.object({ ...base, type: z.literal("watch.wake"), role: z.string(), reason: z.enum(["messages", "minutes", "quiet", "retry"]), pending: z.number() }),

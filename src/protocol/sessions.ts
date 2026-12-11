@@ -8,7 +8,7 @@ export const AgentSessionInfo = z.object({
   id: z.string(),
   runId: z.string(),
   role: z.string(), // unique among running sessions — the address other agents use
-  agentId: z.string(), // .crewmux/agents/<id>.yaml
+  agentId: z.string(), // .agents/agents/<id>.yaml
   kind: z.string(), // claude | codex | custom
   cwd: z.string(),
   window: z.string(), // tmux window id, e.g. "@7"

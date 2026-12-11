@@ -110,7 +110,7 @@ describe("board page: checklist layout", () => {
     const panel = doc.querySelector("#panel")!;
     expect(panel.querySelector("h2")!.textContent).toBe("Sign-up page");
     expect(texts(doc, "#panel .chg")).toEqual(["+ Sign-up page", "~ Login link", "− Ask the admin text"]);
-    expect(panel.textContent).toContain("live preview needs crewmux running");
+    expect(panel.textContent).toContain("live preview needs crewmux-leap running");
     expect(panel.textContent).toContain("aaaaaaa");
     expect(panel.textContent).toContain("bbbbbbb");
     expect(panel.textContent).not.toContain(SHA_A);

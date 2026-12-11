@@ -12,4 +12,4 @@ command: gemini
 args: []
 ```
 
-Permissions / bypass per vendor: see docs/usage.md §4 in the crewmux repo.
+Permissions / bypass per vendor: see docs/usage.md §4 in the crewmux-leap repo.

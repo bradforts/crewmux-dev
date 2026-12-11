@@ -44,7 +44,7 @@ export type StopReason = "idle" | "full" | "down" | "pruned";
 
 /**
  * Where a project's preview worktrees, logs and pid files live:
- * `${XDG_CACHE_HOME:-~/.cache}/crewmux/previews/<project>-<12 hex of sha256(realpath root)>`.
+ * `${XDG_CACHE_HOME:-~/.cache}/crewmux-leap/previews/<project>-<12 hex of sha256(realpath root)>`.
  * Outside the project, so test runners, tsc, file watchers and IDEs never pick them up.
  */
 export function defaultPreviewDir(root: string, project: string): string {
@@ -56,19 +56,19 @@ export function defaultPreviewDir(root: string, project: string): string {
   } catch {
     // a root that does not exist (yet) still gets a stable name
   }
-  return join(cache, "crewmux", "previews", `${project}-${createHash("sha256").update(real).digest("hex").slice(0, 12)}`);
+  return join(cache, "crewmux-leap", "previews", `${project}-${createHash("sha256").update(real).digest("hex").slice(0, 12)}`);
 }
 
 /**
  * A tracked file a preview must never read: `.env` or `.env.*` at any depth, except templates whose
- * name ends in `.example` or `.sample`. Deleted from every preview worktree; `crewmux doctor` warns.
+ * name ends in `.example` or `.sample`. Deleted from every preview worktree; `crewmux-leap doctor` warns.
  */
 export function isEnvFile(path: string): boolean {
   const name = path.slice(path.lastIndexOf("/") + 1);
   return /^\.env(\..*)?$/.test(name) && !/\.(example|sample)$/.test(name);
 }
 
-/** The env files (isEnvFile) the project's git repository tracks; [] when it is not a repository. For `crewmux doctor`. */
+/** The env files (isEnvFile) the project's git repository tracks; [] when it is not a repository. For `crewmux-leap doctor`. */
 export function trackedEnvFiles(root: string): string[] {
   try {
     return execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
@@ -79,7 +79,7 @@ export function trackedEnvFiles(root: string): string[] {
 }
 
 export interface PreviewManagerOptions {
-  root: string; // project root (parent of .crewmux)
+  root: string; // project root (parent of .agents)
   /** config.yaml → project; names the default dir. Default: the root's folder name. */
   project?: string;
   /** Worktrees, logs, pid files and markers go here. Default defaultPreviewDir(root, project). */
@@ -126,13 +126,13 @@ const POLL_MS = 200;
  */
 export const PROXY_WARMUP_MS = 2_000;
 const KILL_GRACE_MS = 3_000;
-/** On shutdown (`crewmux down` gives the harness only a few seconds): SIGKILL after 1 s. */
+/** On shutdown (`crewmux-leap down` gives the harness only a few seconds): SIGKILL after 1 s. */
 const STOP_GRACE_MS = 1_000;
 const GROUP_POLL_MS = 50;
 /** Touched within three heartbeats (30 s each): a board tab has this preview open. */
 const IN_USE_MS = 90_000;
 const FULL_LOG = "too many previews open — close a tab or raise preview.maxRunning";
-const STOPPING_LOG = "crewmux is stopping";
+const STOPPING_LOG = "crewmux-leap is stopping";
 /** Names under the previews dir that belong to one sha: its worktree, log, setup marker and pid file. */
 const SHA_FILE = /^([0-9a-f]{12})(\.log|\.setup-done|\.pid)?$/;
 /** Process groups a harness started: `<pid>\n<cwd>\n`, so a later run can reap them after a crash. */

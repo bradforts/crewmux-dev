@@ -6,17 +6,17 @@ Please report privately through GitHub: **Security → Report a vulnerability** 
 (private advisory). Do not open a public issue for security problems. This is a personal project;
 reports are handled on a best-effort basis.
 
-## What crewmux protects
+## What crewmux-leap protects
 
 - **Local only.** The MCP server binds to `127.0.0.1`. The control socket
-  (`.crewmux/state/control.sock`) is mode `0600`.
+  (`.agents/state/control.sock`) is mode `0600`.
 - **Per-session identity.** Each agent session gets its own bearer token. The sender of a message
   is taken from the token, never from tool arguments, and tokens are revoked when a session ends.
 - **Tokens stay out of argv and files.** They are passed through the agent window's environment;
-  config files written by crewmux contain `${VAR}` placeholders only.
+  config files written by crewmux-leap contain `${VAR}` placeholders only.
 - **Artifacts.** `report_artifact` reads only files inside the agent's working directory
   (`..` and symlinks resolved) and honours `policy.yaml → paths.deny`.
-- **No global changes.** crewmux never edits your CLIs' global configs or your own tmux server.
+- **No global changes.** crewmux-leap never edits your CLIs' global configs or your own tmux server.
 
 ## What it does NOT protect — know before you use it
 
@@ -29,11 +29,11 @@ reports are handled on a best-effort basis.
   machine. Prefer `isolation: worktree`, a clean git state, and the milder permission modes.
 - **`watch` is a convention, not a boundary.** A role with `watch` in `roles.yaml` may call
   `read_messages` and so read every agent's messages; other roles cannot. The human decides this in
-  `roles.yaml`, never through a tool argument. But agents have a shell and may edit `.crewmux/` (and
-  could read `.crewmux/state/harness.db` directly). Any open or restart of any role re-reads
+  `roles.yaml`, never through a tool argument. But agents have a shell and may edit `.agents/` (and
+  could read `.agents/state/harness.db` directly). Any open or restart of any role re-reads
   `roles.yaml`, so editing that file is enough for a role to gain `watch`. `watch` limits what the MCP
   tool hands out, not what a shell-capable agent can read.
-- **Shell access is the vendor's business.** `policy.yaml` only guards what crewmux itself reads;
+- **Shell access is the vendor's business.** `policy.yaml` only guards what crewmux-leap itself reads;
   it does not restrict what an agent does in its own shell.
 - **Same user, same machine.** Anything running as your user can read your tmux sessions and the
-  agents' environment. crewmux is not a sandbox.
+  agents' environment. crewmux-leap is not a sandbox.

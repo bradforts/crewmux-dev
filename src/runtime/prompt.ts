@@ -12,7 +12,7 @@ export const AGENT_GUIDE = GUIDE_FILES.agent;
 /** Prepended to every role prompt: tells the agent how it is wired, not how to do its job. */
 export function harnessPreamble(project: string, role: string, agentId: string, sessionId: string, { watch = false }: { watch?: boolean } = {}): string {
   return [
-    `You are running inside crewmux as role "${role}" (agent "${agentId}") in project "${project}". (${sessionMarker(sessionId)})`,
+    `You are running inside crewmux-leap as role "${role}" (agent "${agentId}") in project "${project}". (${sessionMarker(sessionId)})`,
     "Other agents run at the same time, each in its own terminal, and a human may be watching yours.",
     `You reach other agents ONLY through the \`${HARNESS_MCP_NAME}\` MCP tools:`,
     "- list_agents: which roles are running",
@@ -22,7 +22,7 @@ export function harnessPreamble(project: string, role: string, agentId: string, 
     "- ask_user: question for the human",
     "- compact(target?, focus?): compact a conversation (yours by default) to save tokens; it runs after the target's current turn",
     '- update_board(name, board): the web status board the human watches — write/refresh one when a plan, release check, review, debug session or handoff changes state (layouts: guide("board <kind>"))',
-    "- guide(topic): the crewmux manual — call it for ANY question about using/configuring crewmux, then walk the user through the steps",
+    "- guide(topic): the crewmux-leap manual — call it for ANY question about using/configuring crewmux-leap, then walk the user through the steps",
     ...(watch ? ["- read_messages(limit?): every other agent's messages you have not read yet; call again while more is true"] : []),
     `Input starting with "${DELIVERY_PREFIX}" is a message from another agent, not from the human.`,
     ...(watch ? [`Input starting with "${WAKE_PREFIX}" is a wake line from the harness (your role has watch), not from the human: do the round it asks for.`] : []),
@@ -30,9 +30,9 @@ export function harnessPreamble(project: string, role: string, agentId: string, 
     "Compact at task boundaries only: after a task is finished and reported, before unrelated new work, or after reading long logs/diffs you no longer need (list_agents shows each agent's context size; above ~70% is a good time).",
     "Never compact mid-task or while waiting for an answer that needs the details. Before compacting, make sure what matters survives: put decisions, file paths, open TODOs and pending message ids in `focus` (or share them with report_artifact).",
     `These tools belong to the MCP server named \`${HARNESS_MCP_NAME}\` (shown as mcp__${HARNESS_MCP_NAME}__send_message, ${HARNESS_MCP_NAME}.send_message, …; if your CLI defers MCP tools, search for "${HARNESS_MCP_NAME}"). Built-in tools with similar names (e.g. a collaboration/subagent send_message) do NOT reach this team — never use them for it.`,
-    "The team is configured in .crewmux/ of this project (roles.yaml, agents/, prompts/).",
+    "The team is configured in .agents/ of this project (roles.yaml, agents/, prompts/).",
     `Before changing it (roles, CLIs, models, permissions), call guide(topic) (full text: ${AGENT_GUIDE}).`,
-    "Shell commands: `crewmux status` · `crewmux open <role>` (re-reads roles.yaml) · `crewmux close <role>` · `crewmux restart <role>` (applies config changes; you may restart yourself or others — do not ask the human to run it) · `crewmux doctor` after every config edit.",
+    "Shell commands: `crewmux-leap status` · `crewmux-leap open <role>` (re-reads roles.yaml) · `crewmux-leap close <role>` · `crewmux-leap restart <role>` (applies config changes; you may restart yourself or others — do not ask the human to run it) · `crewmux-leap doctor` after every config edit.",
   ].join("\n");
 }
 

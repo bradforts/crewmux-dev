@@ -6,9 +6,9 @@
 <meta name="referrer" content="no-referrer">
 <title>Board</title>
 <!--
-  crewmux board page, two modes from this one file:
+  crewmux-leap board page, two modes from this one file:
   · live: served by the harness at /board/<name>?t=<view token>; polls /board/<name>.json with the same token.
-  · snapshot: `crewmux board export` replaces the marker below with the board JSON; no polling, no token.
+  · snapshot: `crewmux-leap board export` replaces the marker below with the board JSON; no polling, no token.
   Self-contained: no external requests (CSP forbids them).
   All board text is untrusted (agents write it) — it is only ever set through textContent.
 -->
@@ -696,7 +696,7 @@ function paintDetail() {
   changes.hidden = !p;
   changes.replaceChildren(...(p ? [h("b", { text: "What changed" }), ...p.changes.map((x) => h("span", { class: "chg " + x.kind, text: (CHANGE[x.kind] || "") + x.text }))] : []));
   const hint = panel.querySelector(".hint");
-  hint.textContent = p ? (snapshot ? "live preview needs crewmux running" : detail.error) : "";
+  hint.textContent = p ? (snapshot ? "live preview needs crewmux-leap running" : detail.error) : "";
   hint.hidden = !hint.textContent;
   const body = panel.querySelector(".body");
   body.textContent = p ? "" : (c && c.body) || "";
@@ -787,7 +787,7 @@ async function previewTick(method) {
     }
   } catch {
     if (gen !== detail.gen) return;
-    detail.error = "harness not reachable — is crewmux running?";
+    detail.error = "harness not reachable — is crewmux-leap running?";
     paintDetail();
   }
   detail.timer = setTimeout(() => previewTick("GET"), next);
@@ -1091,7 +1091,7 @@ async function answer(p, body) {
       failures.set(p.id, (data && typeof data.error === "string" && data.error) || `harness answered ${res.status}`);
     }
   } catch {
-    failures.set(p.id, "harness not reachable — is crewmux running?");
+    failures.set(p.id, "harness not reachable — is crewmux-leap running?");
   }
   inflight.delete(p.id);
   renderProposals();
@@ -1252,7 +1252,7 @@ async function poll() {
   const path = listMode ? "/board.json" : location.pathname.replace(/\/+$/, "") + ".json";
   try {
     const res = await fetch(withToken(path), { cache: "no-store" });
-    if (res.status === 401) return setLive(false, "not allowed — reopen with Ctrl-b B or `crewmux board`");
+    if (res.status === 401) return setLive(false, "not allowed — reopen with Ctrl-b B or `crewmux-leap board`");
     if (res.status === 404) {
       $("title").textContent = "No such board yet";
       $("subtitle").textContent = "an agent creates it with the update_board tool; this page picks it up automatically";
@@ -1267,7 +1267,7 @@ async function poll() {
     board = JSON.parse(text);
     render();
   } catch {
-    setLive(false, "harness not reachable — is crewmux running?");
+    setLive(false, "harness not reachable — is crewmux-leap running?");
   }
 }
 

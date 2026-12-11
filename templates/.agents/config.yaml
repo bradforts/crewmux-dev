@@ -15,9 +15,9 @@ delivery:
 #   share: [node_modules]    # symlinked from the project root into each worktree
 #   setup: "npm ci"          # optional: run once per worktree INSTEAD of share
 #   service:                 # optional throwaway backing service, started once per harness run (90 s to accept)
-#     # .crewmux/preview-mongo.mjs is NOT shipped: create it (2 lines, see docs/usage.md) after
+#     # .agents/preview-mongo.mjs is NOT shipped: create it (2 lines, see docs/usage.md) after
 #     # `npm i -D mongodb-memory-server`, and run it once by hand first (it downloads mongod)
-#     command: "node .crewmux/preview-mongo.mjs {servicePort}"
+#     command: "node .agents/preview-mongo.mjs {servicePort}"
 #     ready: "tcp"
 #   idleMinutes: 10          # stop a preview nobody looked at for this long
 #   maxRunning: 4            # most programs running at once (min 2)

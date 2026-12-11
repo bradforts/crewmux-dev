@@ -55,7 +55,7 @@ let bridgeDeps: BridgeDeps;
 
 beforeEach(async () => {
   const root = mkdtempSync(join(tmpdir(), "harness-"));
-  agentDir = join(root, ".crewmux");
+  agentDir = join(root, ".agents");
   worktree = join(root, "wt");
   mkdirSync(worktree, { recursive: true });
   events = [];
@@ -748,7 +748,7 @@ describe("harness MCP bridge", () => {
         previewFake = undefined;
         const res = await get(route("pv", "k1"));
         expect(res.status).toBe(404);
-        expect((await res.json()).error).toBe("live preview not configured — add a preview block to .crewmux/config.yaml (docs/usage.md)");
+        expect((await res.json()).error).toBe("live preview not configured — add a preview block to .agents/config.yaml (docs/usage.md)");
       });
 
       it("preview: DELETE releases both commits of the card (204); unknown card 404; wrong token 401", async () => {

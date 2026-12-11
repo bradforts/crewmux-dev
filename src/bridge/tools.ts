@@ -254,8 +254,8 @@ export const TOOL_DESCRIPTIONS: Record<keyof typeof TOOL_INPUTS, string> = {
     "Read the whole team's messages since your last call (this run only, oldest first, your own excluded). " +
     "Only roles with watch in roles.yaml. Call again while more is true.",
   guide:
-    "The crewmux manual. Call it BEFORE answering any question about using or configuring crewmux " +
-    "(roles, adding a CLI such as grok, models, bypass/permissions, resume, keys, troubleshooting) or editing .crewmux/. " +
+    "The crewmux-leap manual. Call it BEFORE answering any question about using or configuring crewmux-leap " +
+    "(roles, adding a CLI such as grok, models, bypass/permissions, resume, keys, troubleshooting) or editing .agents/. " +
     "Then walk the user through the returned steps (or do them if asked) — do not tell them to go read docs.",
 };
 
@@ -389,11 +389,11 @@ export function createToolHandlers(deps: BridgeDeps, caller: CallerIdentity) {
       const board: Board = { ...content, ...(layout ? { layout } : {}), name: input.name, updatedAt: (deps.now ?? Date.now)(), updatedBy: caller.role };
       deps.boards.put(board);
       deps.bus.publish({ type: "board.updated", runId: caller.runId, name: input.name, by: caller.role });
-      const note = `the human opens it with Ctrl-b B or \`crewmux board ${input.name}\``;
+      const note = `the human opens it with Ctrl-b B or \`crewmux-leap board ${input.name}\``;
       return {
         name: input.name, status: "saved", path: `/board/${input.name}`,
         note: input.name === PLAN_BOARD
-          ? `${note}. This authored "plan" now wins over the board generated from plan.md; delete .crewmux/state/boards/plan.json to go back to it`
+          ? `${note}. This authored "plan" now wins over the board generated from plan.md; delete .agents/state/boards/plan.json to go back to it`
           : note,
       };
     },

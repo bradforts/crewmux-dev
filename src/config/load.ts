@@ -4,22 +4,24 @@ import { parse } from "yaml";
 import type { z } from "zod";
 import { AgentDefinition, PolicyConfig, ProjectConfig, RolesConfig } from "./schema.js";
 
-export const AGENT_DIR = ".crewmux";
+export const AGENT_DIR = ".agents";
+/** The folder name before the rename to crewmux-leap; only used to explain the move. */
+export const LEGACY_AGENT_DIR = ".crewmux";
 
 export interface LoadedConfig {
-  root: string; // repo root (parent of .crewmux)
-  dir: string; // absolute .crewmux path
+  root: string; // repo root (parent of .agents)
+  dir: string; // absolute .agents path
   project: ProjectConfig;
   agents: Map<string, AgentDefinition>;
   roles: RolesConfig["roles"];
   policy: PolicyConfig;
 }
 
-/** Walk up from `start` until a directory containing .crewmux/ is found (like git). */
-export function findAgentDir(start = process.cwd()): string | undefined {
+/** Walk up from `start` until a directory containing `name`/ is found (like git). */
+export function findAgentDir(start = process.cwd(), name = AGENT_DIR): string | undefined {
   let dir = resolve(start);
   for (;;) {
-    const candidate = join(dir, AGENT_DIR);
+    const candidate = join(dir, name);
     if (existsSync(candidate) && statSync(candidate).isDirectory()) return candidate;
     const parent = dirname(dir);
     if (parent === dir) return undefined;
@@ -43,7 +45,10 @@ function readDir<S extends z.ZodType>(dir: string, schema: S): z.infer<S>[] {
 
 export function loadConfig(start = process.cwd()): LoadedConfig {
   const dir = findAgentDir(start);
-  if (!dir) throw new Error(`no ${AGENT_DIR}/ found from ${start} — run \`crewmux\` in the project folder`);
+  if (!dir && findAgentDir(start, LEGACY_AGENT_DIR)) {
+    throw new Error(`found ${LEGACY_AGENT_DIR}/ but no ${AGENT_DIR}/ — rename ${LEGACY_AGENT_DIR}/ to ${AGENT_DIR}/ (crewmux-leap uses ${AGENT_DIR}/)`);
+  }
+  if (!dir) throw new Error(`no ${AGENT_DIR}/ found from ${start} — run \`crewmux-leap\` in the project folder`);
 
   const project = readYaml(join(dir, "config.yaml"), ProjectConfig);
   const roles = readYaml(join(dir, "roles.yaml"), RolesConfig).roles;

@@ -62,7 +62,7 @@ describe("harness preamble", () => {
     const p = harnessPreamble("web", "planner", "claude", "s_1");
     expect(p).toContain(AGENT_GUIDE);
     expect(p).toContain("guide(topic)");
-    expect(p).toContain("crewmux open <role>");
+    expect(p).toContain("crewmux-leap open <role>");
     // boards: one line, pointing at the per-kind recipes
     expect(p.split("\n").filter((l) => l.includes("update_board"))).toHaveLength(1);
     expect(p).toContain('guide("board <kind>")');

@@ -6,7 +6,7 @@ export interface Worktree {
   branch: string;
 }
 
-/** One isolated worktree per role per run: .crewmux/state/worktrees/<runId>/<role>, branch agent/<runId>/<role>. */
+/** One isolated worktree per role per run: .agents/state/worktrees/<runId>/<role>, branch agent/<runId>/<role>. */
 export async function createWorktree(repoRoot: string, agentDir: string, runId: string, role: string, base: string): Promise<Worktree> {
   const path = join(agentDir, "state", "worktrees", runId, role);
   const branch = `agent/${runId}/${role}`;

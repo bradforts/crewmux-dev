@@ -46,7 +46,7 @@ export function previewEnvWarnings(env: Record<string, string>): string[] {
   return out;
 }
 
-/** .crewmux/config.yaml */
+/** .agents/config.yaml */
 export const ProjectConfig = z.object({
   version: z.literal(1),
   project: z.string().regex(/^[A-Za-z0-9_-]+$/, "letters, digits, _ and - only (used in tmux session name)"),
@@ -67,7 +67,7 @@ export const ProjectConfig = z.object({
   }).prefault({}),
   boards: z.object({
     /** Markdown file the `plan` board is generated from, relative to the project root.
-     *  Default: the first of plan.md, PLAN.md, .crewmux/plan.md that exists. Symlinks are checked at read time. */
+     *  Default: the first of plan.md, PLAN.md, .agents/plan.md that exists. Symlinks are checked at read time. */
     plan: z.string().min(1).refine((p) => !isAbsolute(p) && !/^[A-Za-z]:/.test(p) && !p.replaceAll("\\", "/").split("/").includes(".."), {
       message: "boards.plan must be a path relative to the project root that stays inside it (no leading / and no ..)",
     }).optional(),
@@ -125,7 +125,7 @@ export const CliSpec = z.object({
 });
 export type CliSpec = z.infer<typeof CliSpec>;
 
-/** .crewmux/agents/<id>.yaml — one vendor CLI and how to start it. */
+/** .agents/agents/<id>.yaml — one vendor CLI and how to start it. */
 export const AgentDefinition = z.object({
   id: z.string(),
   kind: z.enum(["claude", "codex", "grok", "custom"]), // grok = a built-in CliSpec preset (agents/presets.ts)
@@ -149,13 +149,13 @@ export const WatchConfig = z.object({
 });
 export type WatchConfig = z.infer<typeof WatchConfig>;
 
-/** .crewmux/roles.yaml — a role is an address other agents send messages to. */
+/** .agents/roles.yaml — a role is an address other agents send messages to. */
 export const RoleBinding = z.object({
   agent: z.string(), // AgentDefinition.id
   model: z.string().optional(), // overrides the agent's default
-  prompt: z.string().optional(), // file under .crewmux/prompts
-  rules: z.array(z.string()).default([]), // rule files appended to the prompt, relative to .crewmux/ (e.g. ../CLEAN-CODE.md)
-  autostart: z.boolean().default(true), // opened by `crewmux up` without naming it
+  prompt: z.string().optional(), // file under .agents/prompts
+  rules: z.array(z.string()).default([]), // rule files appended to the prompt, relative to .agents/ (e.g. ../CLEAN-CODE.md)
+  autostart: z.boolean().default(true), // opened by `crewmux-leap up` without naming it
   compactAt: z.number().int().min(20_000).optional(), // tokens: the CLI auto-compacts at this size (if it supports it)
   watch: WatchConfig.optional(), // present = this role is woken by incoming messages
 });
@@ -164,7 +164,7 @@ export const RolesConfig = z.object({
 });
 export type RolesConfig = z.infer<typeof RolesConfig>;
 
-/** .crewmux/policy.yaml — tool approvals stay with each vendor CLI; the harness only guards what it reads itself. */
+/** .agents/policy.yaml — tool approvals stay with each vendor CLI; the harness only guards what it reads itself. */
 export const PolicyConfig = z.object({
   paths: z.object({ deny: z.array(z.string()).default([]) }).prefault({}),
 });

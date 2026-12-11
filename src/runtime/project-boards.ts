@@ -5,16 +5,16 @@ import { PLAN_BOARD, TEAM_BOARD, type Board, type BoardSummary } from "../protoc
 import { planBoard, planNotice } from "./plan-board.js";
 
 /**
- * Every board of one project, resolved the same way for the web server and `crewmux board export`:
+ * Every board of one project, resolved the same way for the web server and `crewmux-leap board export`:
  *
  *   team → generated from the run (needs a running harness: `team` option)
  *   plan → the authored board if an agent wrote one (authored wins), else generated from the plan markdown file
- *   else → authored (.crewmux/state/boards/<name>.json)
+ *   else → authored (.agents/state/boards/<name>.json)
  *
  * This is the IO edge for the plan file: it is re-parsed only when its mtime/size change.
  */
 export interface ProjectBoardsOptions {
-  root: string; // project root (parent of .crewmux)
+  root: string; // project root (parent of .agents)
   agentDir: string;
   planPath?: string; // config.yaml → boards.plan (already checked to be relative, no "..")
   team?: () => Board; // absent = no running harness (offline export)

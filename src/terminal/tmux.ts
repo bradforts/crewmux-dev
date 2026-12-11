@@ -4,12 +4,12 @@ import { execa, type Options } from "execa";
 
 /**
  * Thin, typed wrappers over the tmux CLI. The harness never uses the user's tmux server:
- * each project gets its own (`tmux -L crewmux-<project>`, chosen by the CLI via CREWMUX_TMUX_SOCKET),
+ * each project gets its own (`tmux -L crewmux-leap-<project>`, chosen by the CLI via CREWMUX_LEAP_TMUX_SOCKET),
  * so key bindings and options stay inside it. Targets are window ids (@N), pane ids (%N) or session names.
  */
 
-export const SOCKET_ENV = "CREWMUX_TMUX_SOCKET";
-export const socketName = (): string => process.env[SOCKET_ENV] ?? "crewmux";
+export const SOCKET_ENV = "CREWMUX_LEAP_TMUX_SOCKET";
+export const socketName = (): string => process.env[SOCKET_ENV] ?? "crewmux-leap";
 
 const run = (args: string[], opts: Options = {}) => execa("tmux", ["-L", socketName(), ...args], opts);
 export const tmux = async (...args: string[]): Promise<string> => String((await run(args)).stdout).trim();

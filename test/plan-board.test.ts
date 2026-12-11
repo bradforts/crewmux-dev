@@ -133,11 +133,11 @@ describe("plan marks", () => {
 describe("plan board from the project's file (IO edge)", () => {
   const project = () => {
     const root = mkdtempSync(join(tmpdir(), "plan-"));
-    mkdirSync(join(root, ".crewmux"));
+    mkdirSync(join(root, ".agents"));
     return root;
   };
   const boards = (root: string, planPath?: string) =>
-    new ProjectBoards({ root, agentDir: join(root, ".crewmux"), now: () => MTIME, ...(planPath ? { planPath } : {}) });
+    new ProjectBoards({ root, agentDir: join(root, ".agents"), now: () => MTIME, ...(planPath ? { planPath } : {}) });
 
   it("no plan file → no plan board, and it is not listed", () => {
     const root = project();
@@ -145,12 +145,12 @@ describe("plan board from the project's file (IO edge)", () => {
     expect(boards(root).list()).toEqual([]);
   });
 
-  it("default paths: plan.md, PLAN.md, .crewmux/plan.md; re-read when the file changes", () => {
+  it("default paths: plan.md, PLAN.md, .agents/plan.md; re-read when the file changes", () => {
     const root = project();
-    writeFileSync(join(root, ".crewmux/plan.md"), "- [ ] from agent dir\n");
+    writeFileSync(join(root, ".agents/plan.md"), "- [ ] from agent dir\n");
     const b = boards(root);
     expect(b.get("plan")?.columns[0]!.cards[0]!.title).toBe("from agent dir");
-    expect(b.get("plan")?.updatedBy).toBe(".crewmux/plan.md");
+    expect(b.get("plan")?.updatedBy).toBe(".agents/plan.md");
     writeFileSync(join(root, "plan.md"), "- [ ] first\n");
     utimesSync(join(root, "plan.md"), new Date(MTIME), new Date(MTIME));
     expect(b.get("plan")?.columns[0]!.cards[0]!.title).toBe("first");
@@ -182,7 +182,7 @@ describe("plan board from the project's file (IO edge)", () => {
   it("negative: config paths that leave the project are rejected by the schema", () => {
     const cfg = (plan: string) => ProjectConfig.safeParse({ version: 1, project: "p", boards: { plan } });
     for (const bad of ["../plan.md", "/etc/passwd", "docs/../../x.md", "..\\x.md", "C:/x.md", ""]) expect(cfg(bad).success, bad).toBe(false);
-    for (const ok of ["plan.md", "docs/roadmap.md", ".crewmux/plan.md"]) expect(cfg(ok).success, ok).toBe(true);
+    for (const ok of ["plan.md", "docs/roadmap.md", ".agents/plan.md"]) expect(cfg(ok).success, ok).toBe(true);
     expect(ProjectConfig.parse({ version: 1, project: "p" }).boards).toEqual({});
   });
 

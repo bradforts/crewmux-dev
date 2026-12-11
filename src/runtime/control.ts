@@ -4,8 +4,8 @@ import { join } from "node:path";
 import type { Harness } from "./harness.js";
 
 /**
- * Lets `crewmux open|close|status` (and the tmux key bindings) talk to the running harness.
- * A unix socket in .crewmux/state with mode 0600: only this user on this machine can connect, no token needed.
+ * Lets `crewmux-leap open|close|status` (and the tmux key bindings) talk to the running harness.
+ * A unix socket in .agents/state with mode 0600: only this user on this machine can connect, no token needed.
  */
 
 export const controlSocketPath = (agentDir: string) => join(agentDir, "state", "control.sock");
@@ -59,7 +59,7 @@ export async function stopControlServer(server: Server, agentDir: string): Promi
 /** Client side, used by the CLI. Throws with the harness's own error message. */
 export function sendControl(agentDir: string, req: Request): Promise<unknown> {
   const socketPath = controlSocketPath(agentDir);
-  if (!existsSync(socketPath)) return Promise.reject(new Error("harness is not running for this project — start it with `crewmux`"));
+  if (!existsSync(socketPath)) return Promise.reject(new Error("harness is not running for this project — start it with `crewmux-leap`"));
   return new Promise((resolve, reject) => {
     const r = request({ socketPath, path: "/", method: "POST", headers: { "content-type": "application/json" } }, (res) => {
       let data = "";

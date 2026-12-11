@@ -9,7 +9,7 @@ roles:
   reviewer:
     agent: claude
     prompt: reviewer.md
-    autostart: false        # open while running: Ctrl-b n → reviewer  (or: crewmux open reviewer)
+    autostart: false        # open while running: Ctrl-b n → reviewer  (or: crewmux-leap open reviewer)
   clean-code:
     # Different vendor from the coder (codex) on purpose: a reviewer should not grade its own style.
     agent: claude

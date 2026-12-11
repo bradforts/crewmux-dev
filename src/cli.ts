@@ -18,25 +18,25 @@ import { BoardName, TEAM_BOARD, type Board } from "./protocol/index.js";
 
 const TEMPLATE = resolve(dirname(fileURLToPath(import.meta.url)), "..", "templates", AGENT_DIR);
 
-const USAGE = `crewmux — run Claude Code, Codex and other agent CLIs side by side in tmux, talking through one MCP bridge
+const USAGE = `crewmux-leap — run Claude Code, Codex and other agent CLIs side by side in tmux, talking through one MCP bridge
 
-  crewmux                             in any project: create .crewmux/ if missing, then start and attach
-  crewmux up [role...] [--no-attach] [--fresh]
+  crewmux-leap                             in any project: create .agents/ if missing, then start and attach
+  crewmux-leap up [role...] [--no-attach] [--fresh]
                                          start the harness + agents (default: roles with autostart) and attach;
                                          each role continues its last conversation unless --fresh
-  crewmux down                        stop everything for this project
-  crewmux open <role> [--fresh]       add a role while running (re-reads roles.yaml)   · tmux: Ctrl-b n
-  crewmux close <role>                remove a role while running (resumable later)     · tmux: Ctrl-b X
-  crewmux compact <role>|--all [--focus "…"]  compact conversations to save tokens  · tmux: Ctrl-b C
-  crewmux restart <role> [--fresh]    reopen a role with its latest config             · tmux: Ctrl-b R
-  crewmux status                      roles and whether they are running
-  crewmux board [name] [--no-open]    print the board URL (default: progress, else team) and open a browser · tmux: Ctrl-b B
-  crewmux board export <name> [--out <file>]
+  crewmux-leap down                        stop everything for this project
+  crewmux-leap open <role> [--fresh]       add a role while running (re-reads roles.yaml)   · tmux: Ctrl-b n
+  crewmux-leap close <role>                remove a role while running (resumable later)     · tmux: Ctrl-b X
+  crewmux-leap compact <role>|--all [--focus "…"]  compact conversations to save tokens  · tmux: Ctrl-b C
+  crewmux-leap restart <role> [--fresh]    reopen a role with its latest config             · tmux: Ctrl-b R
+  crewmux-leap status                      roles and whether they are running
+  crewmux-leap board [name] [--no-open]    print the board URL (default: progress, else team) and open a browser · tmux: Ctrl-b B
+  crewmux-leap board export <name> [--out <file>]
                                          save a board as one self-contained HTML snapshot
-                                         (default .crewmux/boards/<name>-<yyyymmdd-hhmm>.html)
-  crewmux doctor                      check config, tmux and agent binaries
-  crewmux init [--force]              only create .crewmux/ in the current directory
-  crewmux help                        this text
+                                         (default .agents/boards/<name>-<yyyymmdd-hhmm>.html)
+  crewmux-leap doctor                      check config, tmux and agent binaries
+  crewmux-leap init [--force]              only create .agents/ in the current directory
+  crewmux-leap help                        this text
 `;
 
 /** How to re-invoke this CLI from inside tmux (works for both dist/cli.js and tsx src/cli.ts). */
@@ -44,7 +44,7 @@ const selfArgv = () => [process.execPath, ...process.execArgv, fileURLToPath(imp
 
 /** Session name = tmux server socket name: one private tmux server per project. */
 const sessionName = (cfg: LoadedConfig) => {
-  const name = `crewmux-${cfg.project.project}`;
+  const name = `crewmux-leap-${cfg.project.project}`;
   process.env[tmux.SOCKET_ENV] = name;
   return name;
 };
@@ -70,7 +70,7 @@ function init(force: boolean): void {
   const project = basename(process.cwd()).replace(/[^A-Za-z0-9_-]/g, "-");
   const cfgFile = join(target, "config.yaml");
   writeFileSync(cfgFile, readFileSync(cfgFile, "utf8").replace(/^project: .*$/m, `project: ${project}`));
-  console.log(`created ${AGENT_DIR}/ for project "${project}" (roles: .crewmux/roles.yaml)`);
+  console.log(`created ${AGENT_DIR}/ for project "${project}" (roles: .agents/roles.yaml)`);
 }
 
 function doctor(): boolean {
@@ -139,9 +139,9 @@ function openInBrowser(url: string): string | undefined {
 async function exportBoard(raw: string[]): Promise<void> {
   const oi = raw.indexOf("--out");
   const out = oi >= 0 ? raw[oi + 1] : undefined;
-  if (oi >= 0 && (!out || out.startsWith("--"))) throw new Error("usage: crewmux board export <name> [--out <file>]");
+  if (oi >= 0 && (!out || out.startsWith("--"))) throw new Error("usage: crewmux-leap board export <name> [--out <file>]");
   const name = raw.find((a, i) => !a.startsWith("--") && (oi < 0 || i !== oi + 1));
-  if (!name) throw new Error("usage: crewmux board export <name> [--out <file>]");
+  if (!name) throw new Error("usage: crewmux-leap board export <name> [--out <file>]");
   const cfg = loadConfig();
   let board: Board | undefined;
   if (name === TEAM_BOARD) {
@@ -169,8 +169,8 @@ async function up(roles: string[], attach: boolean, fresh = false): Promise<void
     // The tmux server may predate this shell, so pass through what serve needs explicitly.
     const env: Record<string, string> = {
       [tmux.SOCKET_ENV]: name,
-      ...(process.env.CREWMUX_DEBUG ? { CREWMUX_DEBUG: process.env.CREWMUX_DEBUG } : {}),
-      ...(fresh ? { CREWMUX_FRESH: "1" } : {}),
+      ...(process.env.CREWMUX_LEAP_DEBUG ? { CREWMUX_LEAP_DEBUG: process.env.CREWMUX_LEAP_DEBUG } : {}),
+      ...(fresh ? { CREWMUX_LEAP_FRESH: "1" } : {}),
     };
     await tmux.newSession(name, "harness", cfg.root, [...selfArgv(), "serve", ...roles], env);
     // If the harness dies, keep its window (and the error) on screen instead of the whole session vanishing.
@@ -184,10 +184,10 @@ async function up(roles: string[], attach: boolean, fresh = false): Promise<void
     }
     console.log(`started tmux session ${name}`);
   } else {
-    if (roles.length) console.log(`session ${name} already running — use \`crewmux open <role>\` to add roles`);
+    if (roles.length) console.log(`session ${name} already running — use \`crewmux-leap open <role>\` to add roles`);
     // A harness started by an older build has no control socket: keys like Ctrl-b n/X can't reach it.
     if (!existsSync(controlSocketPath(cfg.dir))) {
-      console.log(`⚠ this session was started by an older crewmux — run \`crewmux down && crewmux\` once to enable open/close (conversations resume)`);
+      console.log(`⚠ this session was started by an older crewmux-leap — run \`crewmux-leap down && crewmux-leap\` once to enable open/close (conversations resume)`);
     }
   }
   // (Re)apply the frame and key bindings every time, so an upgraded install takes effect on attach.
@@ -270,7 +270,7 @@ async function serve(roles: string[]): Promise<void> {
   const harness = new Harness(cfg, {
     tmuxSession: sessionName(cfg),
     log,
-    debug: process.env.CREWMUX_DEBUG === "1",
+    debug: process.env.CREWMUX_LEAP_DEBUG === "1",
     panelArgv: [...selfArgv(), "panel"],
   });
   try {
@@ -281,14 +281,14 @@ async function serve(roles: string[]): Promise<void> {
   }
   for (const role of defaultRoles(cfg, roles)) {
     try {
-      await harness.launch(role, { fresh: process.env.CREWMUX_FRESH === "1" });
+      await harness.launch(role, { fresh: process.env.CREWMUX_LEAP_FRESH === "1" });
     } catch (err) {
       log(`✗ could not start ${role}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
   const control = await startControlServer(harness, cfg.dir);
   log("harness running — Alt-1..9 switch agent · Ctrl-b n add · Ctrl-b X remove · Ctrl-b m messages · Ctrl-b a answer · Ctrl-b d detach");
-  log("this window is the log — press q to leave (agents keep running) · stop everything with `crewmux down`");
+  log("this window is the log — press q to leave (agents keep running) · stop everything with `crewmux-leap down`");
   const shutdown = () => {
     // Never outlive the session, whatever hangs. Previews need longer: SIGKILL after 1 s, then their worktrees go.
     setTimeout(() => process.exit(0), cfg.project.preview ? 6000 : 3000).unref();
@@ -299,7 +299,7 @@ async function serve(roles: string[]): Promise<void> {
 
 async function main(argv: string[]): Promise<void> {
   const flags = new Set(argv.filter((a) => a.startsWith("--")));
-  const [cmd, ...args] = argv.filter((a) => !a.startsWith("--")); // so `crewmux --no-attach` still means "default"
+  const [cmd, ...args] = argv.filter((a) => !a.startsWith("--")); // so `crewmux-leap --no-attach` still means "default"
   switch (cmd) {
     case undefined: {
       // The one-command path: set the project up on first use, then open it.
@@ -337,7 +337,7 @@ async function main(argv: string[]): Promise<void> {
       const roles = raw.includes("--all")
         ? ((await sendControl(dir, { action: "status" })) as { role: string; status: string }[]).filter((r) => r.status === "running").map((r) => r.role)
         : positional.slice(0, 1);
-      if (!roles.length) throw new Error("usage: crewmux compact <role> | --all [--focus \"what to keep\"]");
+      if (!roles.length) throw new Error("usage: crewmux-leap compact <role> | --all [--focus \"what to keep\"]");
       for (const role of roles) {
         try {
           await sendControl(dir, { action: "compact", role, focus });
@@ -351,7 +351,7 @@ async function main(argv: string[]): Promise<void> {
     }
     case "restart": {
       const role = args[0];
-      if (!role) throw new Error(`usage: crewmux restart <role>`);
+      if (!role) throw new Error(`usage: crewmux-leap restart <role>`);
       await sendControl(loadConfig().dir, { action: "restart", role, fresh: flags.has("--fresh") });
       console.log(`restarted ${role}`);
       return;
@@ -359,11 +359,11 @@ async function main(argv: string[]): Promise<void> {
     case "open":
     case "close": {
       const role = args[0];
-      if (!role) throw new Error(`usage: crewmux ${cmd} <role>`);
+      if (!role) throw new Error(`usage: crewmux-leap ${cmd} <role>`);
       const cfg = loadConfig();
       const req = cmd === "open" ? { action: "open" as const, role, fresh: flags.has("--fresh") } : { action: "close" as const, role };
       await sendControl(cfg.dir, req);
-      console.log(cmd === "open" ? `opened ${role}` : `closed ${role} — \`crewmux open ${role}\` brings it back (claude/codex continue the same conversation)`);
+      console.log(cmd === "open" ? `opened ${role}` : `closed ${role} — \`crewmux-leap open ${role}\` brings it back (claude/codex continue the same conversation)`);
       return;
     }
     case "board": {
@@ -381,12 +381,12 @@ async function main(argv: string[]): Promise<void> {
       return;
     }
     case "panel": {
-      const agentDir = process.env.CREWMUX_HOME ?? loadConfig().dir;
+      const agentDir = process.env.CREWMUX_LEAP_HOME ?? loadConfig().dir;
       return runPanel({
         agentDir,
         mode: flags.has("--popup") ? "popup" : "side",
-        ...(process.env.CREWMUX_VIEWER ? { viewer: process.env.CREWMUX_VIEWER } : {}),
-        ...(process.env.CREWMUX_RUN_ID ? { runId: process.env.CREWMUX_RUN_ID } : {}),
+        ...(process.env.CREWMUX_LEAP_VIEWER ? { viewer: process.env.CREWMUX_LEAP_VIEWER } : {}),
+        ...(process.env.CREWMUX_LEAP_RUN_ID ? { runId: process.env.CREWMUX_LEAP_RUN_ID } : {}),
       });
     }
     default:
@@ -396,6 +396,6 @@ async function main(argv: string[]): Promise<void> {
 }
 
 main(process.argv.slice(2)).catch((err: unknown) => {
-  console.error(`crewmux: ${err instanceof Error ? err.message : String(err)}`);
+  console.error(`crewmux-leap: ${err instanceof Error ? err.message : String(err)}`);
   process.exit(1);
 });

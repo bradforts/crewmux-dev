@@ -1,10 +1,10 @@
 {
-  "name": "crewmux",
+  "name": "crewmux-leap",
   "version": "0.1.1",
   "description": "Run Claude Code, Codex, Grok and other agent CLIs side by side in tmux, in their native UIs, talking through one MCP bridge",
   "type": "module",
   "bin": {
-    "crewmux": "dist/cli.js"
+    "crewmux-leap": "dist/cli.js"
   },
   "files": [
     "dist",

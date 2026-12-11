@@ -6,14 +6,25 @@ import { loadSections, searchSections } from "../src/bridge/guide.js";
 import { buildRolePrompt, loadConfig } from "../src/config/load.js";
 import { ProjectConfig, previewEnvWarnings } from "../src/config/schema.js";
 
-const TEMPLATE = resolve(import.meta.dirname, "../templates/.crewmux");
+const TEMPLATE = resolve(import.meta.dirname, "../templates/.agents");
 const scaffold = () => {
   const root = mkdtempSync(join(tmpdir(), "harness-cfg-"));
-  cpSync(TEMPLATE, join(root, ".crewmux"), { recursive: true });
+  cpSync(TEMPLATE, join(root, ".agents"), { recursive: true });
   return root;
 };
 
-describe("templates/.crewmux", () => {
+describe("templates/.agents", () => {
+  it("finds .agents/ walking up", () => {
+    const root = scaffold();
+    expect(loadConfig(join(root, "sub")).dir).toBe(join(root, ".agents"));
+  });
+
+  it("legacy .crewmux/ alone → rename message", () => {
+    const root = mkdtempSync(join(tmpdir(), "harness-cfg-"));
+    cpSync(TEMPLATE, join(root, ".crewmux"), { recursive: true });
+    expect(() => loadConfig(root)).toThrow(/rename \.crewmux\/ to \.agents\//);
+  });
+
   it("loads and cross-validates", () => {
     const cfg = loadConfig(join(scaffold(), "some", "deep")); // walks up like git — dir need not exist
     expect([...cfg.agents.keys()].sort()).toEqual(["claude", "codex"]);
@@ -55,7 +66,7 @@ describe("templates/.crewmux", () => {
   it("a repo's own rules file is appended after the default rules", () => {
     const root = scaffold();
     writeFileSync(join(root, "CLEAN-CODE.md"), "# repo rule: no default exports");
-    const roles = join(root, ".crewmux", "roles.yaml");
+    const roles = join(root, ".agents", "roles.yaml");
     writeFileSync(roles, `roles:\n  clean-code:\n    agent: claude\n    prompt: clean-code.md\n    rules: [rules/clean-code.md, ../CLEAN-CODE.md]\n  planner: { agent: claude }\n  coder: { agent: codex }\n  reviewer: { agent: claude }\n`);
     const prompt = buildRolePrompt(loadConfig(root), "clean-code");
     expect(prompt.indexOf("rules/clean-code.md")).toBeLessThan(prompt.indexOf("../CLEAN-CODE.md"));
@@ -64,7 +75,7 @@ describe("templates/.crewmux", () => {
 
   it("rejects a role pointing at a missing rules file", () => {
     const root = scaffold();
-    writeFileSync(join(root, ".crewmux", "roles.yaml"), `roles:\n  clean-code: { agent: claude, rules: [rules/nope.md] }\n  planner: { agent: claude }\n  coder: { agent: codex }\n  reviewer: { agent: claude }\n`);
+    writeFileSync(join(root, ".agents", "roles.yaml"), `roles:\n  clean-code: { agent: claude, rules: [rules/nope.md] }\n  planner: { agent: claude }\n  coder: { agent: codex }\n  reviewer: { agent: claude }\n`);
     expect(() => loadConfig(root)).toThrow(/missing rules file rules\/nope.md/);
   });
 });
@@ -72,7 +83,7 @@ describe("templates/.crewmux", () => {
 describe("roles.yaml watch", () => {
   const withRoles = (yaml: string) => {
     const root = scaffold();
-    writeFileSync(join(root, ".crewmux", "roles.yaml"), yaml);
+    writeFileSync(join(root, ".agents", "roles.yaml"), yaml);
     return root;
   };
 

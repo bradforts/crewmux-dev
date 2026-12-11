@@ -20,14 +20,14 @@ const commit = (repo: string, msg: string) => {
 };
 
 /**
- * A repo with five commits whose marker.txt differ; .crewmux/state is ignored like in real projects.
+ * A repo with five commits whose marker.txt differ; .agents/state is ignored like in real projects.
  * `dir` is the previews dir the tests inject: a temp dir outside the repo, never the real cache.
  */
 function makeRepo() {
   const root = mkdtempSync(join(tmpdir(), "crewmux-preview-"));
   git(root, "init", "-q", "-b", "main");
-  mkdirSync(join(root, ".crewmux"));
-  writeFileSync(join(root, ".crewmux", ".gitignore"), "state/\n");
+  mkdirSync(join(root, ".agents"));
+  writeFileSync(join(root, ".agents", ".gitignore"), "state/\n");
   const shas = ["one", "two", "three", "four", "five"].map((m) => {
     writeFileSync(join(root, "marker.txt"), `${m}\n`);
     return commit(root, m);
@@ -392,7 +392,7 @@ describe("PreviewManager: shutdown, crash recovery, room and isolation", () => {
     return { tag, command: `node ${FIXTURE} ${tag} ${extra}`.trimEnd() };
   };
 
-  it("a start during or after stopAll spawns nothing and fails with 'crewmux is stopping'", async () => {
+  it("a start during or after stopAll spawns nothing and fails with 'crewmux-leap is stopping'", async () => {
     const { root, dir, one, two, three } = makeRepo();
     const { tag, command } = tagged();
     const events: PreviewEvent[] = [];
@@ -403,7 +403,7 @@ describe("PreviewManager: shutdown, crash recovery, room and isolation", () => {
     const during = m.start(two); // the page re-POSTs as soon as it sees "none"
     await stopping;
     const after = m.start(three);
-    for (const s of [during, after]) expect(s).toEqual({ state: "failed", log: "crewmux is stopping" });
+    for (const s of [during, after]) expect(s).toEqual({ state: "failed", log: "crewmux-leap is stopping" });
     await new Promise((r) => setTimeout(r, 1_000)); // a spawn would have happened by now
     expect(procs(tag)).toEqual([]);
     expect(events.filter((e) => e.type === "preview.started").map((e) => e.type === "preview.started" && e.sha)).toEqual([one]);
@@ -508,7 +508,7 @@ describe("PreviewManager: shutdown, crash recovery, room and isolation", () => {
     for (const f of [".env", ".env.development", "sub/.env.local"]) expect(existsSync(join(wt, f)), f).toBe(false);
     for (const f of [".env.example", ".env.sample", "sub/.env.example", "env.txt", "marker.txt"]) expect(existsSync(join(wt, f)), f).toBe(true);
     expect(existsSync(join(root, ".env"))).toBe(true); // the project's own checkout is untouched
-    // what `crewmux doctor` warns about
+    // what `crewmux-leap doctor` warns about
     expect(trackedEnvFiles(root).sort()).toEqual([".env", ".env.development", "sub/.env.local"]);
     expect(trackedEnvFiles(mkdtempSync(join(tmpdir(), "not-a-repo-")))).toEqual([]);
   }, 30_000);
@@ -539,9 +539,9 @@ describe("PreviewManager: shutdown, crash recovery, room and isolation", () => {
       const root = mkdtempSync(join(tmpdir(), "crewmux-proj-"));
       const id = createHash("sha256").update(realpathSync(root)).digest("hex").slice(0, 12);
       process.env.XDG_CACHE_HOME = "/var/cache-x";
-      expect(defaultPreviewDir(root, "shop")).toBe(`/var/cache-x/crewmux/previews/shop-${id}`);
+      expect(defaultPreviewDir(root, "shop")).toBe(`/var/cache-x/crewmux-leap/previews/shop-${id}`);
       delete process.env.XDG_CACHE_HOME;
-      expect(defaultPreviewDir(root, "shop")).toMatch(new RegExp(`/\\.cache/crewmux/previews/shop-${id}$`));
+      expect(defaultPreviewDir(root, "shop")).toMatch(new RegExp(`/\\.cache/crewmux-leap/previews/shop-${id}$`));
       expect(defaultPreviewDir(root, "shop").startsWith(root)).toBe(false);
     } finally {
       if (saved === undefined) delete process.env.XDG_CACHE_HOME;

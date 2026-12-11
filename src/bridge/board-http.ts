@@ -58,7 +58,7 @@ function serve(
 ): void {
   if (!boards) return error(404, "boards are not enabled");
   if (!tokenMatches(url.searchParams.get("t"), boards.viewToken)) {
-    return error(401, "missing or wrong board token — open the board with `crewmux board` or Ctrl-b B");
+    return error(401, "missing or wrong board token — open the board with `crewmux-leap board` or Ctrl-b B");
   }
   if (name !== undefined && !BoardName.safeParse(name).success) return error(404, "no such board");
   if (!json) {
@@ -83,7 +83,7 @@ function serveProposals(
 ): void {
   if (!boards) return error(404, "boards are not enabled");
   if (!tokenMatches(url.searchParams.get("t"), boards.viewToken)) {
-    return error(401, "missing or wrong board token — open the board with `crewmux board` or Ctrl-b B");
+    return error(401, "missing or wrong board token — open the board with `crewmux-leap board` or Ctrl-b B");
   }
   const proposals = boards.proposals;
   const noContent = (): void => void res.writeHead(204, { "cache-control": "no-store", "referrer-policy": "no-referrer" }).end();
@@ -135,7 +135,7 @@ function serveProposals(
     const method = req.method;
     if (method !== "GET" && method !== "POST" && method !== "DELETE") return error(405, "previews: GET (status), POST (start) or DELETE (release) only");
     const previews = boards.previews;
-    if (!previews) return error(404, "live preview not configured — add a preview block to .crewmux/config.yaml (docs/usage.md)");
+    if (!previews) return error(404, "live preview not configured — add a preview block to .agents/config.yaml (docs/usage.md)");
     const wantId = safeDecode(prop[3]!);
     const wantOpt = safeDecode(prop[4]!);
     let proposal: { base: string; path: string } | undefined;
@@ -185,10 +185,10 @@ function servePreview(
 ): void {
   if (!boards) return error(404, "boards are not enabled");
   if (!tokenMatches(url.searchParams.get("t"), boards.viewToken)) {
-    return error(401, "missing or wrong board token — open the board with `crewmux board` or Ctrl-b B");
+    return error(401, "missing or wrong board token — open the board with `crewmux-leap board` or Ctrl-b B");
   }
   const previews = boards.previews;
-  if (!previews) return error(404, "live preview not configured — add a preview block to .crewmux/config.yaml (docs/usage.md)");
+  if (!previews) return error(404, "live preview not configured — add a preview block to .agents/config.yaml (docs/usage.md)");
   if (!BoardName.safeParse(name).success) return error(404, "no such board");
   const board = boards.get(name);
   if (!board) return error(404, `no board named "${name}"`);

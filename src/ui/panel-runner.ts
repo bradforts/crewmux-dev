@@ -9,14 +9,14 @@ import { boardListUrl } from "../protocol/index.js";
 import { initialState, reduce, renderPanel, type PanelState } from "./panel.js";
 
 export interface PanelRunOptions {
-  agentDir: string; // absolute .crewmux path
+  agentDir: string; // absolute .agents path
   mode: "side" | "popup";
   viewer?: string;
   runId?: string; // default: latest run in the db
   pollMs?: number;
 }
 
-/** Tails .crewmux/state/harness.db read-only and redraws the panel. Runs until killed (popup: until q/Esc). */
+/** Tails .agents/state/harness.db read-only and redraws the panel. Runs until killed (popup: until q/Esc). */
 export async function runPanel(opts: PanelRunOptions): Promise<void> {
   const cfg = loadConfig(dirname(opts.agentDir));
   const dbFile = join(opts.agentDir, "state", "harness.db");

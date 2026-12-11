@@ -1,6 +1,7 @@
 node_modules/
 dist/
-.crewmux/state/
+.agents/state/
+.agents/artifacts/
 *.log
 .superpowers/
 docs/reference/old-crewmux-config/state/

@@ -16,7 +16,7 @@ const MIGRATIONS: string[] = [
    CREATE INDEX events_run ON events(run_id, seq);`,
 ];
 
-/** .crewmux/state/harness.db — append-only event log (sessions, messages, deliveries, artifacts). */
+/** .agents/state/harness.db — append-only event log (sessions, messages, deliveries, artifacts). */
 export function openDb(file: string): Db {
   if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true });
   const db = new Database(file);
