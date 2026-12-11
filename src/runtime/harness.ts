@@ -115,6 +115,7 @@ export class Harness {
       sessions: this.sessions,
       policy: new PathPolicy(config.policy),
       agentDir: config.dir,
+      leadRole: config.project.spec.leadRole,
       usage: (role) => this.usageOf(role),
       contextNote: (role) => this.compactNote(role),
       compact: (by, target, focus) => this.compact(target, { by, focus }),

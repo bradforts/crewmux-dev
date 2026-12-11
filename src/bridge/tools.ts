@@ -1,10 +1,12 @@
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import { ArtifactKind, BoardContent, BoardName, CHECKLIST_BOARDS, MessageType, newId, PLAN_BOARD, type Pin, Proposal, ProposalAnswer, ProposalOption, ReviewVerdict, TEAM_BOARD, USER, type AgentEnvelope, type Board, type BoardSummary } from "../protocol/index.js";
 import type { EventBus } from "../core/event-bus.js";
 import type { PathPolicy } from "../core/policy-engine.js";
 import type { SessionRegistry } from "../core/session-registry.js";
+import { specStatus } from "../spec/status.js";
+import { addWaiver, assertFeature } from "../spec/store.js";
 import { writeArtifact } from "../workspace/artifacts.js";
 import { loadSections, searchSections } from "./guide.js";
 
@@ -150,6 +152,8 @@ export interface BridgeDeps {
   sessions: SessionRegistry;
   policy: PathPolicy;
   agentDir: string;
+  /** The one role that may waive spec findings and add plan items (config.project.spec.leadRole); absent = nobody. */
+  leadRole?: string;
   /** Latest known context size of a role (runtime reads it from the CLI's session files). */
   usage?: (role: string) => { tokens: number; window?: number } | undefined;
   /** Anything the agent must know about that size, e.g. a compaction that did not take effect. */
@@ -230,6 +234,21 @@ export const TOOL_INPUTS = {
   guide: {
     topic: z.string().default("").describe('What the user wants, e.g. "add grok", "bypass permissions", "resume", "keys". Empty = list all topics.'),
   },
+  spec_status: {
+    feature: z.string().describe("Feature name, lowercase letters, digits and dashes"),
+  },
+  spec_waive: {
+    feature: z.string(),
+    code: z.string().describe("Finding code from spec_status"),
+    path: z.string().describe("Finding path from spec_status"),
+    reason: z.string().min(1),
+    answerQuote: z.string().min(1).describe("The human's own words granting the waiver"),
+  },
+  plan_add: {
+    feature: z.string(),
+    title: z.string().min(1).max(200),
+    items: z.array(z.string().min(1)).min(1).max(100).describe("One checklist item each"),
+  },
 } as const;
 
 export const TOOL_DESCRIPTIONS: Record<keyof typeof TOOL_INPUTS, string> = {
@@ -257,7 +276,26 @@ export const TOOL_DESCRIPTIONS: Record<keyof typeof TOOL_INPUTS, string> = {
     "The crewmux-leap manual. Call it BEFORE answering any question about using or configuring crewmux-leap " +
     "(roles, adding a CLI such as grok, models, bypass/permissions, resume, keys, troubleshooting) or editing .agents/. " +
     "Then walk the user through the returned steps (or do them if asked) — do not tell them to go read docs.",
+  spec_status:
+    "Is the spec of a feature signed? Re-checks flow.md and db-relationship.md and returns clean, the reasons it is not, the findings and the auditors' receipts.",
+  spec_waive:
+    "Lead only. Record the human's waiver of one open finding (code + path from spec_status), with their own words in answerQuote. " +
+    "It covers the spec files exactly as they are now; any edit voids it.",
+  plan_add:
+    "Lead only. Add a plan for a feature to .agents/plans/<feature>/PLAN.md. Refused with the reasons unless spec_status is clean " +
+    "(both auditors' receipts current, no unwaived BLOCKER/MAJOR finding).",
 };
+
+/** A spec-store failure (bad feature name, corrupt waiver file) as a tool error. */
+function specGuard<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (err) {
+    throw err instanceof ToolError ? err : new ToolError(err instanceof Error ? err.message : String(err));
+  }
+}
+
+const CURRENT_PLAN_FILE = join("state", "current-plan");
 
 type Inputs = { [K in keyof typeof TOOL_INPUTS]: z.infer<z.ZodObject<(typeof TOOL_INPUTS)[K]>> };
 
@@ -279,6 +317,11 @@ export function createToolHandlers(deps: BridgeDeps, caller: CallerIdentity) {
     const size = !u ? "unknown" : u.window ? `${u.tokens} tokens (${Math.round((u.tokens / u.window) * 100)}% of ${u.window})` : `${u.tokens} tokens`;
     const note = deps.contextNote?.(role);
     return note ? `${size} · ${note}` : size;
+  };
+
+  const requireLead = (): void => {
+    if (!deps.leadRole) throw new ToolError("no lead role is configured in this harness");
+    if (caller.role !== deps.leadRole) throw new ToolError(`only the lead role (${deps.leadRole}) may do this`);
   };
 
   return {
@@ -412,6 +455,48 @@ export function createToolHandlers(deps: BridgeDeps, caller: CallerIdentity) {
       const hits = searchSections(sections, input.topic);
       if (!hits.length) return { found: 0, topics: sections.map((s) => `[${s.doc}] ${s.title}`) };
       return { found: hits.length, sections: hits.map((s) => ({ doc: s.doc, title: s.title, text: s.body })) };
+    },
+
+    spec_status(input: Inputs["spec_status"]) {
+      return specGuard(() => specStatus(deps.agentDir, input.feature));
+    },
+
+    spec_waive(input: Inputs["spec_waive"]) {
+      requireLead();
+      return specGuard(() => {
+        const status = specStatus(deps.agentDir, input.feature);
+        const finding = status.findings.find((f) => f.code === input.code && f.path === input.path);
+        if (!finding) throw new ToolError(`no finding ${input.code} at ${input.path} in ${input.feature} (see spec_status)`);
+        if (finding.waived) throw new ToolError(`${input.code} at ${input.path} is already waived`);
+        // Hashes come from this fresh run, never from the caller: the waiver binds to the files as they are now.
+        if (status.flowSha256 === undefined || status.dbSha256 === undefined) throw new ToolError("flow.md or db-relationship.md is missing — nothing to waive");
+        return addWaiver(deps.agentDir, input.feature, {
+          code: finding.code, path: finding.path, flowSha256: status.flowSha256, dbSha256: status.dbSha256, reason: input.reason, answerQuote: input.answerQuote,
+        }, deps.now);
+      });
+    },
+
+    plan_add(input: Inputs["plan_add"]) {
+      requireLead();
+      return specGuard(() => {
+        assertFeature(input.feature);
+        const status = specStatus(deps.agentDir, input.feature);
+        const { taskflow, database } = status.receipts;
+        if (!status.clean || !taskflow || !database) throw new ToolError(`spec not signed: ${status.reasons.join("; ")}`);
+        const waived = status.findings.filter((f) => f.waived);
+        const header = `<!-- spec-gate feature=${input.feature} flow=${status.flowSha256} db=${status.dbSha256} taskflow=${taskflow.id} database=${database.id} waivers=${waived.length} -->`;
+        const lines = [header, `# ${input.title}`];
+        if (waived.length) lines.push(`> Active waivers: ${waived.map((f) => `${f.code} ${f.path}`).join(" · ")}`);
+        lines.push(...input.items.map((item) => `- [ ] ${item}`));
+        const rel = `.agents/plans/${input.feature}/PLAN.md`;
+        const file = join(deps.agentDir, "plans", input.feature, "PLAN.md");
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, `${lines.join("\n")}\n`);
+        const pointer = join(deps.agentDir, CURRENT_PLAN_FILE);
+        mkdirSync(dirname(pointer), { recursive: true });
+        writeFileSync(pointer, `${rel}\n`);
+        return { path: rel, receipts: { taskflow: taskflow.id, database: database.id }, waivers: waived.length };
+      });
     },
   };
 }

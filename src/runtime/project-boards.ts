@@ -2,6 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync, type Stats } from "no
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { BoardStore } from "../persistence/boards.js";
 import { PLAN_BOARD, TEAM_BOARD, type Board, type BoardSummary } from "../protocol/index.js";
+import { specStatus } from "../spec/status.js";
 import { planBoard, planNotice } from "./plan-board.js";
 
 /**
@@ -27,6 +28,9 @@ export const DEFAULT_PLAN_FILES = (agentDirName: string) => ["plan.md", "PLAN.md
 
 /** Plans bigger than this are not parsed (the board would be cut to its limits anyway). */
 const MAX_PLAN_BYTES = 512 * 1024;
+
+/** The plans plan_add writes: .agents/plans/<feature>/PLAN.md. */
+const PLAN_OF_FEATURE = /^\.agents\/plans\/([a-z0-9-]+)\/PLAN\.md$/;
 
 export class ProjectBoards {
   readonly store: BoardStore;
@@ -79,8 +83,20 @@ export class ProjectBoards {
     return found && !found.outside ? found.rel : undefined;
   }
 
+  /** The plan plan_add last wrote (.agents/state/current-plan), when that file exists; locatePlan checks it stays inside the project. */
+  private currentPlan(): string[] {
+    try {
+      const rel = readFileSync(join(this.opts.agentDir, "state", "current-plan"), "utf8").trim();
+      const inside = relative(this.opts.root, resolve(this.opts.root, rel));
+      return rel && !inside.startsWith("..") && !isAbsolute(inside) ? [rel] : [];
+    } catch {
+      return [];
+    }
+  }
+
   private planCandidates(): string[] {
-    return this.opts.planPath ? [this.opts.planPath] : DEFAULT_PLAN_FILES(relative(this.opts.root, this.opts.agentDir));
+    const configured = this.opts.planPath ? [this.opts.planPath] : DEFAULT_PLAN_FILES(relative(this.opts.root, this.opts.agentDir));
+    return [...this.currentPlan(), ...configured];
   }
 
   /**
@@ -112,7 +128,16 @@ export class ProjectBoards {
     if (st.size > MAX_PLAN_BYTES) return planNotice(rel, `${rel} is larger than ${MAX_PLAN_BYTES / 1024} KB — split it into smaller plans`, this.now());
     const key = `${real}\0${st.mtimeMs}\0${st.size}`;
     if (this.cache?.key !== key) this.cache = { key, board: planBoard({ markdown: readFileSync(real, "utf8"), source: rel, mtime: Math.round(st.mtimeMs) }) };
-    return this.cache.board;
+    return this.withSpecBanner(rel, this.cache.board);
+  }
+
+  /** A plan under .agents/plans/<feature>/ keeps its cards but is flagged while that feature's spec is not signed. Not cached: the spec changes without the plan. */
+  private withSpecBanner(rel: string, board: Board): Board {
+    const feature = PLAN_OF_FEATURE.exec(rel)?.[1];
+    if (!feature) return board;
+    const status = specStatus(this.opts.agentDir, feature);
+    if (status.clean) return board;
+    return { ...board, banner: { text: `spec not signed: ${status.reasons.join("; ")}`.slice(0, 500), status: "blocked" } };
   }
 }
 

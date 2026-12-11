@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +12,9 @@ import { PathPolicy } from "../src/core/policy-engine.js";
 import { SessionRegistry } from "../src/core/session-registry.js";
 import { PolicyConfig } from "../src/config/schema.js";
 import type { Board, HarnessEvent } from "../src/protocol/index.js";
+import { ProjectBoards } from "../src/runtime/project-boards.js";
+import { specPaths, writeReceipt } from "../src/spec/store.js";
+import { specStatus } from "../src/spec/status.js";
 
 let server: HarnessMcpServer;
 let compactCalls: { by: string; target: string; focus: string }[];
@@ -91,7 +94,7 @@ beforeEach(async () => {
   };
   bridgeDeps = {
     boards, messages: messageAccess, now: () => NOW,
-    bus, sessions, policy: new PathPolicy(PolicyConfig.parse({ paths: { deny: ["*.env"] } })), agentDir,
+    bus, sessions, policy: new PathPolicy(PolicyConfig.parse({ paths: { deny: ["*.env"] } })), agentDir,  leadRole: "planner",
     usage: (role) => usageOf.get(role),
     contextNote: (role) => contextNotes.get(role),
     compact: async (by, target, focus) => {
@@ -110,10 +113,10 @@ describe("harness MCP bridge", () => {
     expect(res.status).toBe(401);
   });
 
-  it("exposes the 9 harness tools", async () => {
+  it("exposes the 12 harness tools", async () => {
     const client = await connect(server.issueToken(identity("s_planner", "planner", "claude")));
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
-    expect(names).toEqual(["ask_user", "compact", "guide", "list_agents", "read_messages", "report_artifact", "send_message", "submit_review", "update_board"]);
+    expect(names).toEqual(["ask_user", "compact", "guide", "list_agents", "plan_add", "read_messages", "report_artifact", "send_message", "spec_status", "spec_waive", "submit_review", "update_board"]);
     await client.close();
   });
 
@@ -774,5 +777,111 @@ describe("harness MCP bridge", () => {
         }
       });
     });
+  });
+});
+
+describe("lead spec tools", () => {
+  const FIX = join(import.meta.dirname, "fixtures/specs");
+  const install = (fixture: string, feature = "feat") => {
+    const p = specPaths(agentDir, feature);
+    mkdirSync(p.dir, { recursive: true });
+    cpSync(join(FIX, fixture, "flow.md"), p.flow);
+    cpSync(join(FIX, fixture, "db-relationship.md"), p.db);
+  };
+  const receipts = (feature = "feat") => {
+    const s = specStatus(agentDir, feature);
+    for (const auditor of ["taskflow", "database"] as const) {
+      writeReceipt(agentDir, { feature, auditor, role: auditor, flowSha256: s.flowSha256!, dbSha256: s.dbSha256!, findings: s.findings, verdict: "clean" });
+    }
+  };
+  const lead = () => connect(server.issueToken(identity("s_planner", "planner", "claude")));
+  const coder = () => connect(server.issueToken(identity("s_coder", "coder", "codex")));
+  const PLAN_ARGS = { feature: "feat", title: "Ship feat", items: ["first", "second"] };
+
+  it("spec_status works for any role", async () => {
+    install("clean");
+    const r = await call(await coder(), "spec_status", { feature: "feat" });
+    expect(r.isError).toBe(false);
+    const status = JSON.parse(r.text);
+    expect(status.clean).toBe(false);
+    expect(status.reasons).toContain("no taskflow receipt");
+  });
+
+  it("plan_add: unclean spec -> error listing every reason, nothing written", async () => {
+    install("clean");
+    const r = await call(await lead(), "plan_add", PLAN_ARGS);
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("no taskflow receipt");
+    expect(r.text).toContain("no database receipt");
+    expect(existsSync(join(agentDir, "plans", "feat", "PLAN.md"))).toBe(false);
+    expect(existsSync(join(agentDir, "state", "current-plan"))).toBe(false);
+  });
+
+  it("non-lead role is refused by spec_waive and plan_add", async () => {
+    install("clean");
+    receipts();
+    for (const [name, args] of [["plan_add", PLAN_ARGS], ["spec_waive", { feature: "feat", code: "X", path: "p", reason: "r", answerQuote: "q" }]] as const) {
+      const r = await call(await coder(), name, args);
+      expect(r.isError, name).toBe(true);
+      expect(r.text, name).toContain("only the lead role (planner)");
+    }
+    expect(existsSync(join(agentDir, "plans"))).toBe(false);
+  });
+
+  it("plan_add on a clean spec writes PLAN.md and the pointer; the plan board shows the items", async () => {
+    install("clean");
+    receipts();
+    const r = await call(await lead(), "plan_add", PLAN_ARGS);
+    expect(r.isError).toBe(false);
+    const out = JSON.parse(r.text);
+    expect(out.path).toBe(".agents/plans/feat/PLAN.md");
+    expect(out.waivers).toBe(0);
+    const s = specStatus(agentDir, "feat");
+    expect(readFileSync(join(agentDir, "plans", "feat", "PLAN.md"), "utf8")).toBe(
+      `<!-- spec-gate feature=feat flow=${s.flowSha256} db=${s.dbSha256} taskflow=${s.receipts.taskflow!.id} database=${s.receipts.database!.id} waivers=0 -->\n# Ship feat\n- [ ] first\n- [ ] second\n`,
+    );
+    expect(readFileSync(join(agentDir, "state", "current-plan"), "utf8").trim()).toBe(".agents/plans/feat/PLAN.md");
+    const board = new ProjectBoards({ root: join(agentDir, ".."), agentDir }).get("plan")!;
+    expect(board.columns.flatMap((c) => c.cards.map((k) => k.title))).toEqual(["first", "second"]);
+    expect(board.banner).toBeUndefined();
+  });
+
+  it("spec_waive: unknown finding -> error; real finding waived with current hashes (not from input), then plan_add records it", async () => {
+    install("extra-payload-field");
+    const bad = await call(await lead(), "spec_waive", { feature: "feat", code: "EXTRA_PAYLOAD_FIELD", path: "nope:1", reason: "r", answerQuote: "q" });
+    expect(bad.isError).toBe(true);
+    const blockers = specStatus(agentDir, "feat").findings.filter((x) => x.severity !== "MINOR");
+    expect(blockers).toHaveLength(1);
+    const f = blockers[0]!;
+    const args = { feature: "feat", code: f.code, path: f.path, reason: "accepted", answerQuote: "yes go" };
+    const ok = await call(await lead(), "spec_waive", args);
+    expect(ok.isError).toBe(false);
+    const waiver = JSON.parse(ok.text);
+    const s = specStatus(agentDir, "feat");
+    expect(waiver.flowSha256).toBe(s.flowSha256);
+    expect(waiver.dbSha256).toBe(s.dbSha256);
+    expect((await call(await lead(), "spec_waive", args)).isError).toBe(true); // already waived
+    receipts();
+    const plan = await call(await lead(), "plan_add", PLAN_ARGS);
+    expect(plan.isError).toBe(false);
+    const text = readFileSync(join(agentDir, "plans", "feat", "PLAN.md"), "utf8");
+    expect(text.split("\n")[0]).toContain("waivers=1");
+    expect(text).toContain(`> Active waivers: ${f.code} ${f.path}\n`);
+  });
+
+  it("feature names are validated first", async () => {
+    for (const name of ["plan_add", "spec_status"]) {
+      const r = await call(await lead(), name, { ...PLAN_ARGS, feature: "../x" });
+      expect(r.isError, name).toBe(true);
+    }
+    expect(existsSync(join(agentDir, "plans"))).toBe(false);
+    expect(existsSync(join(agentDir, "..", "x"))).toBe(false);
+  });
+
+  it("plan_add rejects empty or oversized item lists", async () => {
+    install("clean");
+    receipts();
+    expect((await call(await lead(), "plan_add", { ...PLAN_ARGS, items: [] })).isError).toBe(true);
+    expect((await call(await lead(), "plan_add", { ...PLAN_ARGS, items: Array.from({ length: 101 }, (_, i) => `i${i}`) })).isError).toBe(true);
   });
 });

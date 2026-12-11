@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -6,6 +6,8 @@ import { ProjectConfig } from "../src/config/schema.js";
 import { Board, BOARD_LIMITS } from "../src/protocol/index.js";
 import { planBoard } from "../src/runtime/plan-board.js";
 import { ProjectBoards } from "../src/runtime/project-boards.js";
+import { specStatus } from "../src/spec/status.js";
+import { specPaths, writeReceipt } from "../src/spec/store.js";
 
 const MTIME = 1_758_000_000_000;
 const parse = (markdown: string) => {
@@ -209,5 +211,54 @@ describe("plan board from the project's file (IO edge)", () => {
     expect(boards(root, "linked/private-notes.md").planFile()).toBeUndefined();
     writeFileSync(join(root, "inside.md"), "- [ ] inside\n");
     expect(boards(root, "inside.md").planFile()).toBe("inside.md");
+  });
+});
+
+describe("plan board spec-gate banner", () => {
+  const FIX = join(import.meta.dirname, "fixtures/specs/clean");
+  const setup = () => {
+    const root = mkdtempSync(join(tmpdir(), "plan-gate-"));
+    const agents = join(root, ".agents");
+    const p = specPaths(agents, "feat");
+    mkdirSync(p.dir, { recursive: true });
+    cpSync(join(FIX, "flow.md"), p.flow);
+    cpSync(join(FIX, "db-relationship.md"), p.db);
+    mkdirSync(join(agents, "plans/feat"), { recursive: true });
+    mkdirSync(join(agents, "state"), { recursive: true });
+    writeFileSync(join(agents, "plans/feat/PLAN.md"), "# Ship\n- [ ] one\n");
+    writeFileSync(join(agents, "state/current-plan"), ".agents/plans/feat/PLAN.md\n");
+    writeFileSync(join(root, "plan.md"), "- [ ] fallback\n");
+    return { root, agents, p };
+  };
+  const sign = (agents: string) => {
+    const s = specStatus(agents, "feat");
+    for (const auditor of ["taskflow", "database"] as const) {
+      writeReceipt(agents, { feature: "feat", auditor, role: auditor, flowSha256: s.flowSha256!, dbSha256: s.dbSha256!, findings: [], verdict: "clean" });
+    }
+  };
+
+  it("current-plan pointer wins over plan.md; signed spec -> no banner", () => {
+    const { root, agents } = setup();
+    sign(agents);
+    const b = new ProjectBoards({ root, agentDir: agents }).get("plan")!;
+    expect(b.columns[0]!.cards[0]!.title).toBe("one");
+    expect(b.banner).toBeUndefined();
+  });
+
+  it("editing flow.md afterwards -> banner 'spec not signed:' and the cards stay", () => {
+    const { root, agents, p } = setup();
+    sign(agents);
+    writeFileSync(p.flow, `${readFileSync(p.flow, "utf8")}\nedited\n`);
+    const b = new ProjectBoards({ root, agentDir: agents }).get("plan")!;
+    expect(b.banner?.status).toBe("blocked");
+    expect(b.banner?.text.startsWith("spec not signed:")).toBe(true);
+    expect(b.banner?.text).toContain("older flow.md");
+    expect(b.columns[0]!.cards[0]!.title).toBe("one");
+  });
+
+  it("a pointer that escapes the project is ignored", () => {
+    const { root, agents } = setup();
+    writeFileSync(join(agents, "state/current-plan"), "../../etc/passwd\n");
+    expect(new ProjectBoards({ root, agentDir: agents }).get("plan")!.columns[0]!.cards[0]!.title).toBe("fallback");
   });
 });

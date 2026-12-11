@@ -420,6 +420,18 @@ proof tier on every claim (`runtime` only when you ran it and saw the output).
 - When you re-propose a revised version, add `changes: string[]` (max 5 lines of 200 chars): one line per pin/note saying what you did. The board shows it as "what changed" with the round number and the human's previous answer.
 - A question without `options` behaves as before: end your turn, the answer arrives as normal input (Ctrl-b a jumps to the asker).
 
+## 5.4 Spec gate (`spec`)
+
+A feature's spec is `.agents/knowledge/specs/<feature>/flow.md` and `db-relationship.md`. Feature names match `^[a-z0-9][a-z0-9-]{0,63}$`.
+The two auditors (taskflow, database) each issue a receipt; a receipt only counts while it is clean and matches the current bytes of both files.
+
+- `spec_status {feature}` (any role): `clean`, `reasons` (why not), `findings` (with `waived`), `receipts`, `waivers`. Re-runs every check itself.
+- `spec_waive {feature, code, path, reason, answerQuote}` (lead role only): records the human's waiver of one open finding.
+  `answerQuote` is the human's own words. The waiver covers the files exactly as they are now; any edit to either file voids it.
+- `plan_add {feature, title, items[1..100]}` (lead role only): refused with every `reason` unless the spec is clean.
+  Writes `.agents/plans/<feature>/PLAN.md` (a `spec-gate` header comment, the title, `- [ ] item` lines) and points `.agents/state/current-plan` at it,
+  so the plan board shows it. If the spec is edited afterwards, the board keeps the cards but its banner starts with `spec not signed:`.
+
 ## 6. Rules
 
 - Do not edit `.crewmux/state/`, other projects' `.crewmux/`, or the user's global CLI configs
