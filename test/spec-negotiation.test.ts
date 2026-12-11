@@ -40,6 +40,25 @@ describe("syncNegotiation", () => {
   });
 });
 
+describe("syncNegotiation edge cases", () => {
+  it("advances when remaining tickets are complete after one disappears", () => {
+    let n = open();
+    n = respond(n, "SPEC_PARSE_ERROR:a:1", "taskflow", "A", "");
+    n = respond(n, "SPEC_PARSE_ERROR:a:1", "database", "A", "");
+    expect(syncNegotiation(n, "feat", [finding("a:1")], H)!.status).toBe("ready");
+  });
+  it("de-duplicates tickets by id, keeping the first", () => {
+    const n = syncNegotiation(undefined, "feat", [finding("a:1"), { ...finding("a:1"), message: "second" }], H)!;
+    expect(n.tickets).toHaveLength(1);
+    expect(n.tickets[0]!.message).toBe("problem at a:1");
+  });
+  it("answer example follows ticket count", () => {
+    const one = syncNegotiation(undefined, "feat", [finding("a:1")], H)!;
+    expect(synthesize(one)).toContain("Answer like: 1A");
+    expect(synthesize(one)).not.toContain("2KEEP");
+  });
+});
+
 describe("respond", () => {
   const answerAll = (n: ReturnType<typeof open>, tf: string, db: string) => {
     let r = n;

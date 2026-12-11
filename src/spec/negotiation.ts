@@ -46,11 +46,17 @@ export function syncNegotiation(
   if (live.length === 0) return undefined;
   const same = prev !== undefined && prev.flowSha256 === h.flowSha256 && prev.dbSha256 === h.dbSha256;
   const old = new Map((same ? prev.tickets : []).map((t) => [t.id, t.responses]));
-  const tickets: Ticket[] = live.map((f) => {
+  const seen = new Set<string>();
+  const tickets: Ticket[] = [];
+  for (const f of live) {
     const id = `${f.code}:${f.path}`;
-    return { id, code: f.code, severity: f.severity, path: f.path, message: f.message, evidence: f.evidence, options: f.options, responses: old.get(id) ?? [] };
-  });
-  return { feature, ...h, round: same ? prev.round : 1, status: same ? prev.status : "open", tickets };
+    if (seen.has(id)) continue;
+    seen.add(id);
+    tickets.push({ id, code: f.code, severity: f.severity, path: f.path, message: f.message, evidence: f.evidence, options: f.options, responses: old.get(id) ?? [] });
+  }
+  const next: Negotiation = { feature, ...h, round: same ? prev.round : 1, status: same ? prev.status : "open", tickets };
+  // Tickets may have disappeared mid-round (e.g. a waiver); the remaining ones may now be complete.
+  return next.status === "open" ? advance(next) : next;
 }
 
 const answeredBy = (t: Ticket, round: number, by: Auditor): TicketResponse | undefined => t.responses.find((r) => r.round === round && r.by === by);
@@ -63,10 +69,15 @@ export function respond(n: Negotiation, ticketId: string, by: Auditor, choice: s
   if (!validChoices(ticket).includes(choice)) throw new Error(`unknown choice "${choice}" for ${ticketId} (expected ${validChoices(ticket).join("|")})`);
   if (answeredBy(ticket, n.round, by)) throw new Error(`${by} already answered ${ticketId} in round ${n.round}`);
   const tickets = n.tickets.map((t) => (t.id === ticketId ? { ...t, responses: [...t.responses, { by, round: n.round, choice, note }] } : t));
-  const complete = tickets.every((t) => AUDITORS.every((a) => answeredBy(t, n.round, a)));
-  if (!complete) return { ...n, tickets };
-  const disagree = tickets.some((t) => answeredBy(t, n.round, "taskflow")!.choice !== answeredBy(t, n.round, "database")!.choice);
-  return disagree && n.round < MAX_ROUNDS ? { ...n, tickets, round: n.round + 1 } : { ...n, tickets, status: "ready" };
+  return advance({ ...n, tickets });
+}
+
+/** Once both auditors answered every ticket of the round: next round if they differ and rounds remain, else ready. */
+function advance(n: Negotiation): Negotiation {
+  const complete = n.tickets.every((t) => AUDITORS.every((a) => answeredBy(t, n.round, a)));
+  if (!complete) return n;
+  const disagree = n.tickets.some((t) => answeredBy(t, n.round, "taskflow")!.choice !== answeredBy(t, n.round, "database")!.choice);
+  return disagree && n.round < MAX_ROUNDS ? { ...n, round: n.round + 1 } : { ...n, status: "ready" };
 }
 
 /** The choice both auditors gave in the latest round they both answered; undefined if they differed or never both answered. */
@@ -93,7 +104,7 @@ export function synthesize(n: Negotiation): string {
     const view = rec ? `recommended: ${k}${rec} (taskflow + database agree)` : `taskflow: ${latestChoice(t, "taskflow")} · database: ${latestChoice(t, "database")}`;
     return [`${k}. [${t.severity}] ${t.code} ${t.path} — ${t.message}`, ...opts.map((o) => `   ${o}`), `   ${view}`].join("\n");
   });
-  const example = n.tickets.map((_, i) => `${i + 1}${i === 1 ? KEEP : "A"}`).join(" ");
+  const example = n.tickets.length > 1 ? `1A 2${KEEP}` : "1A";
   return [`Spec "${n.feature}" has ${n.tickets.length} open issue(s). Pick one option per issue.`, ...blocks, `Answer like: ${example}`].join("\n\n");
 }
 
