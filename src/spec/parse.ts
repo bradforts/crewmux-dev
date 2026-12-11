@@ -34,9 +34,13 @@ const parseError = (file: string, line: number, message: string): Finding => ({
 function quoteInlineBraces(text: string): string {
   const lines = text.split("\n");
   const out: string[] = [];
+  let inFields = false;
   for (let i = 0; i < lines.length; i++) {
-    const m = /^(\s*[A-Za-z_$][A-Za-z0-9_$]*:\s*)\{/.exec(lines[i]!);
-    if (!m) {
+    const line = lines[i]!;
+    if (/^\S/.test(line)) inFields = line.startsWith("fields:");
+    const m = /^(\s*[A-Za-z_$][A-Za-z0-9_$]*:\s*)\{/.exec(line);
+    const topLevel = !/^\s/.test(line) && ["request", "response", "params", "query"].some((k) => line.startsWith(`${k}:`));
+    if (!m || !(topLevel || (inFields && /^\s/.test(line)))) {
       out.push(lines[i]!);
       continue;
     }
@@ -204,6 +208,10 @@ function parseCollection(block: Block): CollectionBlock {
 }
 
 /** Parse every block of one language; each bad or duplicate block yields one SPEC_PARSE_ERROR and is dropped. */
+function unterminatedErrors(file: string, unterminated: { lang: string; line: number }[]): Finding[] {
+  return unterminated.map((u) => parseError(file, u.line, `unterminated \`\`\`${u.lang} block`));
+}
+
 function parseAll<T>(blocks: Block[], file: string, parse: (b: Block) => T, idOf: (t: T) => string, errors: Finding[]): T[] {
   const seen = new Set<string>();
   const out: T[] = [];
@@ -251,8 +259,8 @@ function parseSummary(prose: { text: string; line: number }[]): SummaryRow[] | u
 }
 
 export function parseFlow(markdown: string, file: string): FlowSpec {
-  const { prose, blocks } = scanMarkdown(markdown);
-  const errors: Finding[] = [];
+  const { prose, blocks, unterminated } = scanMarkdown(markdown);
+  const errors: Finding[] = unterminatedErrors(file, unterminated);
   const apis = parseAll(blocks.filter((b) => b.lang === "api"), file, parseApi, (a) => a.id, errors);
   const steps = parseAll(blocks.filter((b) => b.lang === "step"), file, parseStep, (s) => s.id, errors);
   const summary = parseSummary(prose);
@@ -260,7 +268,8 @@ export function parseFlow(markdown: string, file: string): FlowSpec {
 }
 
 export function parseDb(markdown: string, file: string): DbSpec {
-  const errors: Finding[] = [];
-  const collections = parseAll(scanMarkdown(markdown).blocks.filter((b) => b.lang === "collection"), file, parseCollection, (c) => c.name, errors);
+  const scanned = scanMarkdown(markdown);
+  const errors: Finding[] = unterminatedErrors(file, scanned.unterminated);
+  const collections = parseAll(scanned.blocks.filter((b) => b.lang === "collection"), file, parseCollection, (c) => c.name, errors);
   return { file, collections, errors };
 }

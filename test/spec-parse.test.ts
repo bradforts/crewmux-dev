@@ -89,4 +89,20 @@ describe("spec parser", () => {
     expect(parseField("transient", "api-response", 1)).toMatchObject({ type: { kind: "transient" } });
     expect(parseField("string?", "db", 4)).toMatchObject({ nullable: true, required: false, line: 4 });
   });
+
+  it("block-style index and sideEffect entries with inline braces are not quoted", () => {
+    const d = parseDb("```collection\nname: c\nfields:\n  _id: objectId!\nindexes:\n  - unique: true\n    keys: { a: 1 }\n```\n", "d.md");
+    expect(d.errors).toEqual([]);
+    expect(d.collections[0]!.indexes).toEqual([{ keys: { a: 1 }, unique: true }]);
+    const f = parseFlow(apiBlock("sideEffects:\n  - collection: u\n    op: update\n    fields: [n]\nresponse:\n  _id: objectId"), "f.md");
+    expect(f.errors).toEqual([]);
+  });
+
+  it("unterminated fence is a SPEC_PARSE_ERROR", () => {
+    const f = parseFlow("# x\n\n```api\nid: a\n", "flow.md");
+    expect(f.errors).toHaveLength(1);
+    expect(f.errors[0]).toMatchObject({ code: "SPEC_PARSE_ERROR", severity: "BLOCKER", owner: "both", evidence: [{ file: "flow.md", line: 3 }] });
+    expect(f.errors[0]!.message).toContain("unterminated ```api block");
+    expect(parseDb("```collection\nname: c\n", "d.md").errors).toHaveLength(1);
+  });
 });
