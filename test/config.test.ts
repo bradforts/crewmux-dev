@@ -179,3 +179,16 @@ describe("per-role mcp servers", () => {
     ]);
   });
 });
+
+describe("mcp server file ids and self argv", () => {
+  it.each(["harness", "taskflow", "database"])("mcp/%s.yaml is rejected as reserved", (id) => {
+    const root = scaffold();
+    mkdirSync(join(root, ".agents", "mcp"));
+    writeFileSync(join(root, ".agents", "mcp", `${id}.yaml`), `id: ${id}\ncommand: x\n`);
+    expect(() => loadConfig(root)).toThrow(`mcp/${id}.yaml: "${id}" is a reserved mcp server id`);
+  });
+
+  it("resolveRoleMcp with an empty self argv throws", () => {
+    expect(() => resolveRoleMcp(loadConfig(scaffold()), "planner", [])).toThrow(/self argv is empty/);
+  });
+});

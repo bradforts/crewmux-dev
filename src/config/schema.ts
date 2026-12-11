@@ -169,6 +169,9 @@ export const RolesConfig = z.object({
 });
 export type RolesConfig = z.infer<typeof RolesConfig>;
 
+/** Servers implemented by this CLI itself, started as `<self> mcp <id>`. */
+export const BUILTIN_MCP = ["taskflow", "database"] as const;
+
 /** .agents/mcp/<id>.yaml — an extra stdio MCP server a role can list under `mcp:`. */
 export const McpServerFile = z.object({
   id: z.string().regex(/^[a-z0-9-]+$/, "lowercase, digits and - only"),

@@ -2,8 +2,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parse } from "yaml";
 import type { z } from "zod";
-import { BUILTIN_MCP } from "./role-mcp.js";
-import { AgentDefinition, McpServerFile, PolicyConfig, ProjectConfig, RolesConfig } from "./schema.js";
+import { HARNESS_MCP_NAME } from "../protocol/index.js";
+import { AgentDefinition, BUILTIN_MCP, McpServerFile, PolicyConfig, ProjectConfig, RolesConfig } from "./schema.js";
 
 export const AGENT_DIR = ".agents";
 /** The folder name before the rename to crewmux-leap; only used to explain the move. */
@@ -63,6 +63,11 @@ export function loadConfig(start = process.cwd()): LoadedConfig {
   const agents = new Map(readDir(join(dir, "agents"), AgentDefinition).map((a) => [a.id, a]));
 
   const mcpServers = new Map(readDir(join(dir, "mcp"), McpServerFile).map((s) => [s.id, s]));
+  for (const id of mcpServers.keys()) {
+    if (id === HARNESS_MCP_NAME || (BUILTIN_MCP as readonly string[]).includes(id)) {
+      throw new Error(`mcp/${id}.yaml: "${id}" is a reserved mcp server id (reserved: ${[HARNESS_MCP_NAME, ...BUILTIN_MCP].join(", ")})`);
+    }
+  }
 
   // Cross-file integrity: every role must point to a defined agent and existing prompt.
   for (const [role, binding] of Object.entries(roles)) {
