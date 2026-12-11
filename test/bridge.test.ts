@@ -869,6 +869,15 @@ describe("lead spec tools", () => {
     expect(text).toContain(`> Active waivers: ${f.code} ${f.path}\n`);
   });
 
+  it("spec_waive refuses a SPEC_PARSE_ERROR: an unparseable spec cannot be waived", async () => {
+    install("spec-parse-error");
+    const f = specStatus(agentDir, "feat").findings.find((x) => x.code === "SPEC_PARSE_ERROR")!;
+    const r = await call(await lead(), "spec_waive", { feature: "feat", code: f.code, path: f.path, reason: "r", answerQuote: "keep it" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("cannot be waived");
+    expect(existsSync(join(agentDir, "state", "spec-waivers", "feat.json"))).toBe(false);
+  });
+
   it("feature names are validated first", async () => {
     for (const name of ["plan_add", "spec_status", "spec_waive"]) {
       const r = await call(await lead(), name, { ...PLAN_ARGS, code: "X", path: "p", reason: "r", answerQuote: "q", feature: "../x" });

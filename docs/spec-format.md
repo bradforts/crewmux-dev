@@ -97,6 +97,7 @@ Each example shows the offending part only.
 A block is not valid YAML, has an unknown key, an unknown type, or a duplicate id. A fence of any language is not
 closed, or is left open before a spec block. A fence is written ```` ```API ```` (any case but lowercase). flow.md has no
 `api` block, or db-relationship.md has no `collection` block. Path: `flow.md:<line>` or `db-relationship.md:<line>`.
+A parse error cannot be waived (`spec_waive` refuses it): fix the file.
 ```api
 id: broken
 bogus: 1

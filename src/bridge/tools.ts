@@ -470,6 +470,7 @@ export function createToolHandlers(deps: BridgeDeps, caller: CallerIdentity) {
         const finding = status.findings.find((f) => f.code === input.code && f.path === input.path);
         if (!finding) throw new ToolError(`no finding ${input.code} at ${input.path} in ${input.feature} (see spec_status)`);
         if (finding.waived) throw new ToolError(`${input.code} at ${input.path} is already waived`);
+        if (finding.code === "SPEC_PARSE_ERROR") throw new ToolError(`${finding.code} cannot be waived — the gate cannot check what it cannot parse; fix ${finding.path} instead`);
         // Hashes come from this fresh run, never from the caller: the waiver binds to the files as they are now.
         if (status.flowSha256 === undefined || status.dbSha256 === undefined) throw new ToolError("flow.md or db-relationship.md is missing — nothing to waive");
         return addWaiver(deps.agentDir, input.feature, {
