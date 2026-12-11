@@ -7,7 +7,7 @@ import { parse } from "yaml";
 import { z } from "zod";
 import { RolesConfig } from "../config/schema.js";
 import { runChecks } from "../spec/checks.js";
-import { readNegotiation, respond, syncNegotiation, writeNegotiation } from "../spec/negotiation.js";
+import { readNegotiation, removeNegotiation, respond, syncNegotiation, writeNegotiation } from "../spec/negotiation.js";
 import { type Auditor, applyWaivers, assertFeature, loadSpec, type Receipt, readWaivers, writeReceipt } from "../spec/store.js";
 import type { Finding } from "../spec/types.js";
 
@@ -55,20 +55,28 @@ export function registerJsonTool<S extends z.ZodRawShape>(server: McpServer, nam
 }
 
 /** Fresh run of this auditor's own checks, waivers applied. */
-export function auditFresh(env: ServerEnv, feature: string, scope: Auditor): { findings: ScopedFinding[]; flowSha256?: string; dbSha256?: string } {
+export function auditFresh(env: ServerEnv, feature: string, scope: Auditor): { findings: ScopedFinding[]; all: ScopedFinding[]; flowSha256?: string; dbSha256?: string } {
   assertFeature(feature);
   const spec = loadSpec(env.agentsDir, feature);
-  return { findings: applyWaivers(runChecks(spec.flow, spec.db, scope), readWaivers(env.agentsDir, feature), spec), flowSha256: spec.flowSha256, dbSha256: spec.dbSha256 };
+  const waivers = readWaivers(env.agentsDir, feature);
+  return {
+    findings: applyWaivers(runChecks(spec.flow, spec.db, scope), waivers, spec),
+    all: applyWaivers(runChecks(spec.flow, spec.db, "all"), waivers, spec),
+    flowSha256: spec.flowSha256,
+    dbSha256: spec.dbSha256,
+  };
 }
 
 const isOpen = (f: ScopedFinding): boolean => !f.waived && (f.severity === "BLOCKER" || f.severity === "MAJOR");
 
 /** spec_check / db_spec_audit: findings for the scope, and the negotiation file brought up to date. */
 export function checkAndSync(env: ServerEnv, feature: string, scope: Auditor): { findings: ScopedFinding[] } {
-  const { findings, flowSha256, dbSha256 } = auditFresh(env, feature, scope);
+  const { findings, all, flowSha256, dbSha256 } = auditFresh(env, feature, scope);
   if (flowSha256 !== undefined && dbSha256 !== undefined) {
-    const next = syncNegotiation(readNegotiation(env.agentsDir, feature), feature, findings, { flowSha256, dbSha256 });
+    // Tickets come from every auditor findings, so neither server drops the other tickets or responses.
+    const next = syncNegotiation(readNegotiation(env.agentsDir, feature), feature, all, { flowSha256, dbSha256 });
     if (next) writeNegotiation(env.agentsDir, next);
+    else removeNegotiation(env.agentsDir, feature);
   }
   return { findings };
 }

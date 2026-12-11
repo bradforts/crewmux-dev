@@ -66,7 +66,7 @@ export function createTaskflowServer(env: ServerEnv): McpServer {
   registerJsonTool(server, "spec_synthesize_for_user", "Once the negotiation is ready, build the single question to put to the user.", FeatureInput, ({ feature }) => {
     assertFeature(feature);
     const n = readNegotiation(env.agentsDir, feature);
-    if (!n) throw new Error(`no negotiation for "${feature}"`);
+    if (!n) throw new Error(`no open conflicts for ${feature}`);
     if (n.status !== "ready") throw new Error(`negotiation for "${feature}" is ${n.status}, not ready — both auditors must answer every ticket first`);
     return { question: synthesize(n) };
   });

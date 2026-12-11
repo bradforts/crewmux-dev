@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { assertFeature, readJson, writeJsonAtomic, type Auditor } from "./store.js";
 import type { Evidence, Finding, FindingCode, Severity } from "./types.js";
@@ -125,4 +126,10 @@ export function readNegotiation(agentsDir: string, feature: string): Negotiation
 export function writeNegotiation(agentsDir: string, n: Negotiation): void {
   assertFeature(n.feature);
   writeJsonAtomic(negotiationPath(agentsDir, n.feature), n);
+}
+
+/** Drops the feature's negotiation file (nothing left to negotiate). */
+export function removeNegotiation(agentsDir: string, feature: string): void {
+  assertFeature(feature);
+  rmSync(negotiationPath(agentsDir, feature), { force: true });
 }

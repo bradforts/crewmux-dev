@@ -89,17 +89,67 @@ describe("auditor servers", () => {
     expect(existsSync(join(agents, "artifacts", "negotiations", "feat.json"))).toBe(false);
   });
 
-  it("invalid feature is an error and writes nothing", async () => {
-    for (const [c, tool] of [
-      [await connect(createTaskflowServer(env("tf"))), "spec_receipt"],
-      [await connect(createDatabaseServer(env("db"))), "db_spec_receipt"],
-    ] as const) {
-      const r = await call(c, tool, { feature: "../x" });
-      expect(r.isError).toBe(true);
-    }
+  it("invalid feature is an error on every tool and writes nothing", async () => {
+    const tf = await connect(createTaskflowServer(env("tf")));
+    const db = await connect(createDatabaseServer(env("db")));
+    const jobs: [Client, string, Record<string, unknown>][] = [
+      [tf, "spec_parse_flow", {}],
+      [tf, "spec_check", {}],
+      [tf, "spec_receipt", {}],
+      [tf, "spec_negotiation_respond", { ticket: "t", choice: "A", note: "n" }],
+      [tf, "spec_synthesize_for_user", {}],
+      [db, "db_spec_audit", {}],
+      [db, "db_spec_receipt", {}],
+      [db, "db_negotiation_respond", { ticket: "t", choice: "A", note: "n" }],
+    ];
+    for (const [c, tool, rest] of jobs) expect((await call(c, tool, { feature: "../x", ...rest })).isError, tool).toBe(true);
     expect(existsSync(join(agents, "state"))).toBe(false);
     expect(existsSync(join(agents, "artifacts"))).toBe(false);
     expect(existsSync(join(root, "x"))).toBe(false);
+  });
+
+  const installMixed = (): void => {
+    const p = specPaths(agents, "feat");
+    mkdirSync(p.dir, { recursive: true });
+    cpSync(join(FIX, "unknown-api-ref", "flow.md"), p.flow);
+    cpSync(join(FIX, "missing-id", "db-relationship.md"), p.db);
+  };
+  const negFile = join("artifacts", "negotiations", "feat.json");
+  const ticketIds = (): string[] => (JSON.parse(readFileSync(join(agents, negFile), "utf8")).tickets as { id: string }[]).map((t) => t.id);
+
+  it.each([
+    ["taskflow first", true],
+    ["database first", false],
+  ])("negotiation keeps both auditors tickets and responses (%s)", async (_n, tfFirst) => {
+    installMixed();
+    const tf = await connect(createTaskflowServer(env("tf")));
+    const db = await connect(createDatabaseServer(env("db")));
+    const runTf = () => call(tf, "spec_check", { feature: "feat" });
+    const runDb = () => call(db, "db_spec_audit", { feature: "feat" });
+    if (tfFirst) { await runTf(); await runDb(); } else { await runDb(); await runTf(); }
+    const ids = ticketIds();
+    expect(ids.some((i) => i.startsWith("UNKNOWN_API_REF:"))).toBe(true);
+    expect(ids.some((i) => i.startsWith("MISSING_ID:"))).toBe(true);
+    const target = ids[0]!;
+    await call(tf, "spec_negotiation_respond", { feature: "feat", ticket: target, choice: "A", note: "n" });
+    await runDb();
+    await runTf();
+    const after = JSON.parse(readFileSync(join(agents, negFile), "utf8")).tickets as { id: string; responses: unknown[] }[];
+    expect(after.map((t) => t.id).sort()).toEqual([...ids].sort());
+    expect(after.find((t) => t.id === target)!.responses).toHaveLength(1);
+  });
+
+  it("removes the stale negotiation once nothing is open, and synthesize then errors", async () => {
+    install("extra-payload-field");
+    const tf = await connect(createTaskflowServer(env("tf")));
+    await call(tf, "spec_check", { feature: "feat" });
+    expect(existsSync(join(agents, negFile))).toBe(true);
+    install("clean");
+    await call(tf, "spec_check", { feature: "feat" });
+    expect(existsSync(join(agents, negFile))).toBe(false);
+    const r = await call(tf, "spec_synthesize_for_user", { feature: "feat" });
+    expect(r.isError).toBe(true);
+    expect(r.content[0]!.text).toBe("no open conflicts for feat");
   });
 
   it("assertAllowedRole needs the server in the role's mcp list", () => {
