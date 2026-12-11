@@ -43,11 +43,16 @@ function readDir<S extends z.ZodType>(dir: string, schema: S): z.infer<S>[] {
     .map((f) => readYaml(join(dir, f), schema));
 }
 
-export function loadConfig(start = process.cwd()): LoadedConfig {
-  const dir = findAgentDir(start);
-  if (!dir && findAgentDir(start, LEGACY_AGENT_DIR)) {
+/** Throws the rename message when walking up finds only the legacy folder (no .agents/). */
+export function assertNoLegacyDir(start = process.cwd()): void {
+  if (!findAgentDir(start) && findAgentDir(start, LEGACY_AGENT_DIR)) {
     throw new Error(`found ${LEGACY_AGENT_DIR}/ but no ${AGENT_DIR}/ — rename ${LEGACY_AGENT_DIR}/ to ${AGENT_DIR}/ (crewmux-leap uses ${AGENT_DIR}/)`);
   }
+}
+
+export function loadConfig(start = process.cwd()): LoadedConfig {
+  assertNoLegacyDir(start);
+  const dir = findAgentDir(start);
   if (!dir) throw new Error(`no ${AGENT_DIR}/ found from ${start} — run \`crewmux-leap\` in the project folder`);
 
   const project = readYaml(join(dir, "config.yaml"), ProjectConfig);

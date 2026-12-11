@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadSections, searchSections } from "../src/bridge/guide.js";
-import { buildRolePrompt, loadConfig } from "../src/config/load.js";
+import { assertNoLegacyDir, buildRolePrompt, loadConfig } from "../src/config/load.js";
 import { ProjectConfig, previewEnvWarnings } from "../src/config/schema.js";
 
 const TEMPLATE = resolve(import.meta.dirname, "../templates/.agents");
@@ -23,6 +23,7 @@ describe("templates/.agents", () => {
     const root = mkdtempSync(join(tmpdir(), "harness-cfg-"));
     cpSync(TEMPLATE, join(root, ".crewmux"), { recursive: true });
     expect(() => loadConfig(root)).toThrow(/rename \.crewmux\/ to \.agents\//);
+    expect(() => assertNoLegacyDir(root)).toThrow(/rename \.crewmux\/ to \.agents\//); // the guard `init` and bare `crewmux-leap` call
   });
 
   it("loads and cross-validates", () => {

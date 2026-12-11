@@ -3,7 +3,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
-import { AGENT_DIR, findAgentDir, loadConfig, type LoadedConfig } from "./config/load.js";
+import { AGENT_DIR, assertNoLegacyDir, findAgentDir, loadConfig, type LoadedConfig } from "./config/load.js";
 import { previewEnvWarnings } from "./config/schema.js";
 import { Harness } from "./runtime/harness.js";
 import { defaultPreviewDir, reapOrphans, trackedEnvFiles } from "./runtime/previews.js";
@@ -61,6 +61,7 @@ function defaultRoles(cfg: LoadedConfig, requested: string[]): string[] {
 }
 
 function init(force: boolean): void {
+  assertNoLegacyDir();
   const target = join(process.cwd(), AGENT_DIR);
   if (existsSync(target) && !force) throw new Error(`${AGENT_DIR}/ already exists (use --force to overwrite template files)`);
   cpSync(TEMPLATE, target, { recursive: true, force });

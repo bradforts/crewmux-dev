@@ -62,7 +62,7 @@ npm i -g crewmux-leap
 crewmux-leap help
 ```
 
-From source: `git clone https://github.com/wasuza12345/crewmux && cd crewmux-leap && pnpm install && pnpm build && npm link`.
+From source: `git clone https://github.com/wasuza12345/crewmux && cd crewmux && pnpm install && pnpm build && npm link`.
 Uninstall: `npm uninstall -g crewmux-leap`.
 
 ## Use
