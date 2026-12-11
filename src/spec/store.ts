@@ -64,16 +64,16 @@ export interface Receipt {
   issuedAt: number;
 }
 
-function writeJsonAtomic(path: string, value: unknown): void {
+export function writeJsonAtomic(path: string, value: unknown): void {
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`);
   renameSync(tmp, path);
 }
 
-type Read<T> = { kind: "absent" } | { kind: "corrupt" } | { kind: "ok"; value: T };
+export type Read<T> = { kind: "absent" } | { kind: "corrupt" } | { kind: "ok"; value: T };
 
-function readJson<T>(path: string, valid: (v: unknown) => boolean): Read<T> {
+export function readJson<T>(path: string, valid: (v: unknown) => boolean): Read<T> {
   if (!existsSync(path)) return { kind: "absent" };
   try {
     const v: unknown = JSON.parse(readFileSync(path, "utf8"));
