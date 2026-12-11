@@ -27,3 +27,15 @@ roles:
     rules:
       - rules/coordination.md
     watch: { messages: 5, minutes: 10, quietMinutes: 30 }
+  taskflow:
+    # Spec-gate auditor of the flow (flow.md). Its own MCP server (spec_* tools); never edits files.
+    agent: claude
+    prompt: taskflow.md
+    mcp: [taskflow]
+    autostart: false        # open before a spec review: crewmux-leap open taskflow
+  dba:
+    # Spec-gate auditor of the data model (db-relationship.md). Different vendor from taskflow on purpose.
+    agent: codex
+    prompt: dba.md
+    mcp: [database]
+    autostart: false        # open before a spec review: crewmux-leap open dba

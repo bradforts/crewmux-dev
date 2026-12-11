@@ -1,27 +1,27 @@
-# crewmux — guide for AI agents
+# crewmux-leap — guide for AI agents
 
 You are one of several agent CLIs (Claude Code, Codex, Grok, …) running side by side in tmux under
-**crewmux**. This file tells you how the team is configured and how to change it safely.
-Read it before editing anything in `.crewmux/`. The human-facing manual is `docs/usage.md` next to this file.
+**crewmux-leap**. This file tells you how the team is configured and how to change it safely.
+Read it before editing anything in `.agents/`. The human-facing manual is `docs/usage.md` next to this file.
 
 ## 1. How the system works (30 seconds)
 
 - Each **role** (planner, coder, …) is one native CLI in its own tmux window. The harness never
   renders or parses your screen.
-- Some CLIs have built-in tools with the same names (Codex's `collaboration.send_message` / `list_agents`). They do NOT reach this team — use the tools of the MCP server named `harness` only. (crewmux disables Codex's built-in multi-agent tools for you.)
+- Some CLIs have built-in tools with the same names (Codex's `collaboration.send_message` / `list_agents`). They do NOT reach this team — use the tools of the MCP server named `harness` only. (crewmux-leap disables Codex's built-in multi-agent tools for you.)
 - Agents talk **only** through the `harness` MCP server: `list_agents`, `send_message`,
   `submit_review`, `report_artifact`, `ask_user`, `compact`, `update_board` (a web status board, §5.2),
   `read_messages` (only for a role with `watch`, below) and `guide` (this manual, searchable by topic).
   A message you send is pasted into the recipient's terminal, prefixed with `[harness] message <id> from "<role>"`.
-- When the human asks how to use or configure crewmux, call `guide(topic)` and walk them
+- When the human asks how to use or configure crewmux-leap, call `guide(topic)` and walk them
   through the steps (or do them, if they asked you to). Do not send them off to read docs.
 - Your identity comes from your session token. You cannot act as another role.
 - Conversations are resumed automatically when a role is reopened (claude, codex, grok, and any `custom` agent whose `cli.session` is configured).
 
-## 2. Files you may edit — `.crewmux/` in the project root
+## 2. Files you may edit — `.agents/` in the project root
 
 ```text
-.crewmux/
+.agents/
 ├── config.yaml     project settings (harness restart needed)
 ├── roles.yaml      role → agent binding          ← most changes happen here
 ├── agents/<id>.yaml  one file per CLI profile (vendor + flags)
@@ -35,12 +35,13 @@ Read it before editing anything in `.crewmux/`. The human-facing manual is `docs
 ```yaml
 roles:
   <role>:                 # lowercase, digits, "-" only. This is the address for send_message.
-    agent: <agent id>     # REQUIRED — must match a file .crewmux/agents/<id>.yaml
+    agent: <agent id>     # REQUIRED — must match a file .agents/agents/<id>.yaml
     model: <name>         # optional — overrides the agent file's model
-    prompt: <file.md>     # optional — file in .crewmux/prompts/
-    rules: [rules/x.md, ../CLAUDE.md]   # optional — paths relative to .crewmux/, appended in order
-    autostart: true       # optional (default true) — opened by a bare `crewmux`
+    prompt: <file.md>     # optional — file in .agents/prompts/
+    rules: [rules/x.md, ../CLAUDE.md]   # optional — paths relative to .agents/, appended in order
+    autostart: true       # optional (default true) — opened by a bare `crewmux-leap`
     watch: { messages: 5, minutes: 10, quietMinutes: 30 }   # optional — see below
+    mcp: [taskflow]       # optional — extra stdio MCP servers for this role only: built-in `taskflow` / `database`, or a file .agents/mcp/<id>.yaml {id, command, args, env}; claude/codex roles only
 ```
 
 `watch` (all three fields optional, whole numbers ≥ 1) lets the role call `read_messages` (every
@@ -73,7 +74,7 @@ What the harness adds by itself — do NOT repeat these in `args`:
 ### config.yaml
 ```yaml
 version: 1
-project: <name>           # A-Z a-z 0-9 _ - ; tmux session is crewmux-<project>
+project: <name>           # A-Z a-z 0-9 _ - ; tmux session is crewmux-leap-<project>
 baseBranch: main
 isolation: shared         # shared | worktree (one git worktree per role per run)
 delivery: { pasteDelayMs: 300 }
@@ -89,24 +90,24 @@ paths: { deny: ["*.env", "*.pem", ...] }   # only guards report_artifact, not yo
 
 | Goal | Command |
 |---|---|
-| Validate config after any edit | `crewmux doctor` — must print only ✓ |
-| See roles and whether they run | `crewmux status` |
-| Start a role now (re-reads roles.yaml) | `crewmux open <role>` (`--fresh` = new conversation) |
-| Stop a role (resumable later) | `crewmux close <role>` |
-| Show the human a status board in the browser | MCP `update_board(name, board)`; the human opens it with `Ctrl-b B` or `crewmux board <name>` (§5.2) |
-| Save a board as one HTML file | `crewmux board export <name> [--out <file>]` |
-| Compact a role (save tokens) | MCP `compact(target?, focus?)`, or `crewmux compact <role> --focus "…"` |
-| Restart a role — yourself included (applies config, same conversation) | `crewmux restart <role>` — do it yourself, do not ask the human |
-| Apply changed flags/model/prompt to a running role | `crewmux restart <role>` (never `close && open` on your own role: `close` kills your shell first) |
-| Apply config.yaml / policy.yaml changes | ask the human to run `crewmux down && crewmux` |
+| Validate config after any edit | `crewmux-leap doctor` — must print only ✓ |
+| See roles and whether they run | `crewmux-leap status` |
+| Start a role now (re-reads roles.yaml) | `crewmux-leap open <role>` (`--fresh` = new conversation) |
+| Stop a role (resumable later) | `crewmux-leap close <role>` |
+| Show the human a status board in the browser | MCP `update_board(name, board)`; the human opens it with `Ctrl-b B` or `crewmux-leap board <name>` (§5.2) |
+| Save a board as one HTML file | `crewmux-leap board export <name> [--out <file>]` |
+| Compact a role (save tokens) | MCP `compact(target?, focus?)`, or `crewmux-leap compact <role> --focus "…"` |
+| Restart a role — yourself included (applies config, same conversation) | `crewmux-leap restart <role>` — do it yourself, do not ask the human |
+| Apply changed flags/model/prompt to a running role | `crewmux-leap restart <role>` (never `close && open` on your own role: `close` kills your shell first) |
+| Apply config.yaml / policy.yaml changes | ask the human to run `crewmux-leap down && crewmux-leap` |
 
-Never use `crewmux up <role>` to add a role to a running session — it only attaches. Use `open`.
+Never use `crewmux-leap up <role>` to add a role to a running session — it only attaches. Use `open`.
 
 ### When a change takes effect
 
 | Change | Effect |
 |---|---|
-| new role in roles.yaml | on `crewmux open <role>` — no restart |
+| new role in roles.yaml | on `crewmux-leap open <role>` — no restart |
 | role/agent/prompt/rules of a **stopped** role | next `open` |
 | same, for a **running** role | after `close` + `open` of that role |
 | config.yaml, policy.yaml | after the human restarts the harness |
@@ -160,7 +161,7 @@ Checklist for a new CLI — verify each item, do not assume:
    strips the CLI's own tool instructions.
 4. Session: find where the CLI stores conversations (e.g. `~/.<cli>/sessions/…`) and whether it
    accepts a chosen id; set `session.new` / `resume` / `exists` accordingly.
-5. `crewmux doctor` → `crewmux open <role>` → in that role call `list_agents` (MCP proof) →
+5. `crewmux-leap doctor` → `crewmux-leap open <role>` → in that role call `list_agents` (MCP proof) →
    close + open and ask it something from before (resume proof). Report what you verified.
 
 ## 5. Recipes
@@ -168,19 +169,19 @@ Checklist for a new CLI — verify each item, do not assume:
 ### Add Grok (xAI CLI)
 Use `kind: grok`, not `custom`:
 ```yaml
-# .crewmux/agents/grok.yaml
+# .agents/agents/grok.yaml
 id: grok
 kind: grok
 # args: ["--always-approve"]   # bypass, only if the human asked
 ```
-Then add the role in roles.yaml, `crewmux doctor`, `crewmux open grok`, and have grok call
+Then add the role in roles.yaml, `crewmux-leap doctor`, `crewmux-leap open grok`, and have grok call
 `list_agents` to prove its MCP link. The preset already handles `--rules` (append), `--session-id` /
 `--resume`, pre-approval, and the `[mcp_servers.harness]` block in `.grok/config.toml`. Do not write that
 file yourself and do not add `--system-prompt-override`. Verified with Grok CLI 1.0.3.
 
 ### Add a role
 1. Add the role to `roles.yaml` (and `prompts/<role>.md` if needed).
-2. `crewmux doctor` → `crewmux open <role>` → `send_message(to: "<role>")`.
+2. `crewmux-leap doctor` → `crewmux-leap open <role>` → `send_message(to: "<role>")`.
 
 ### Change the model of a role
 Set `model:` on the role, then close + open that role.
@@ -195,12 +196,12 @@ Only when the human asks for it explicitly:
 ## 5.1 Compacting (saving tokens)
 
 Every turn resends the whole conversation, so a long, stale context is the biggest token cost.
-Each CLI can compact (summarise) its own conversation; crewmux only triggers it.
+Each CLI can compact (summarise) its own conversation; crewmux-leap only triggers it.
 
 | Who | How |
 |---|---|
 | any agent | MCP tool `compact(target?, focus?)` — yourself by default, or another role (e.g. after it delivered its task) |
-| the human | `crewmux compact <role>` / `--all` `[--focus "…"]`, or `Ctrl-b C` on a tab |
+| the human | `crewmux-leap compact <role>` / `--all` `[--focus "…"]`, or `Ctrl-b C` on a tab |
 | automatic | `compactAt: <tokens>` on a role → the CLI compacts itself at that size (Claude 100k–1M; Codex any; Grok: not a flag) |
 
 When to call it — judge by the **task boundary** first, the number second:
@@ -240,9 +241,9 @@ every 2.5 s. Write one with the MCP tool `update_board`; each call **replaces** 
 
 | Board | Written by | Opened with |
 |---|---|---|
-| `team` | the harness (generated: agents running/asking/stopped, context %, open questions, who messaged whom) | `Ctrl-b B`, `crewmux board` |
-| `plan` | generated from the project's plan markdown file (below) — unless you wrote a `plan` board yourself | `crewmux board plan` |
-| any other name (`release-1`, `review-pr-42`, …) | you, via `update_board` (layouts per `kind`: §5.3) | `crewmux board <name>`, or the "all boards" link on any board |
+| `team` | the harness (generated: agents running/asking/stopped, context %, open questions, who messaged whom) | `Ctrl-b B`, `crewmux-leap board` |
+| `plan` | generated from the project's plan markdown file (below) — unless you wrote a `plan` board yourself | `crewmux-leap board plan` |
+| any other name (`release-1`, `review-pr-42`, …) | you, via `update_board` (layouts per `kind`: §5.3) | `crewmux-leap board <name>`, or the "all boards" link on any board |
 
 The "all boards" page (`/board`) lists every board with its kind, where it comes from
 (generated / plan file / agent), when it was updated and by whom.
@@ -283,16 +284,16 @@ update_board({
   chips and short shas are shown but not the live pages. Take the commits from the coder's report; never invent them.
 - Limits: 12 columns, 50 cards per column, 200 cards total, 12 KPIs, 300 edges, card body 2000 chars.
   Keep cards short — the page is for a glance; details belong in artifacts.
-- The harness sets `updatedAt` and `updatedBy` (your role). Files live in `.crewmux/state/boards/<name>.json` — do not edit them by hand.
+- The harness sets `updatedAt` and `updatedBy` (your role). Files live in `.agents/state/boards/<name>.json` — do not edit them by hand.
 - The page is served on 127.0.0.1 only and needs the per-run view token in its URL, which
-  `crewmux board` prints. The token changes every time the harness starts.
+  `crewmux-leap board` prints. The token changes every time the harness starts.
 
 ### Generated plan from plan.md
 
 The `plan` board is generated from a markdown file in the project and follows every save of the
 file (the page refreshes by itself). Which file: `config.yaml → boards: { plan: docs/plan.md }`
 (relative to the project root, must stay inside it), else the first of `plan.md`, `PLAN.md`,
-`.crewmux/plan.md` that exists. No file → no plan board.
+`.agents/plan.md` that exists. No file → no plan board.
 
 ```markdown
 # Auth refresh                     ← board title
@@ -315,14 +316,14 @@ Single-flight refresh for mobile.  ← subtitle (first paragraph under the title
 - **Plan marks**: `(ให้เลือก)` or `(options)` on an item line means the coder proposes options for it; `(ไม่ต้องถาม)` or `(no options)` means never. The card shows it as a tag in the mark's own language (`ให้เลือก` / `options`, `ไม่ต้องถาม` / `no options`) and the mark leaves the title.
 - `###` headings, paragraphs and fenced code are ignored. Items before the first `##` go into a "Tasks" column.
 - **Authored wins**: if an agent writes a board named `plan` with `update_board`, that board is shown
-  instead of the file. To go back to the file, delete `.crewmux/state/boards/plan.json`.
+  instead of the file. To go back to the file, delete `.agents/state/boards/plan.json`.
 - Prefer editing the plan file: humans read it in git too, and the board stays in sync for free.
 
 ### Export a board (snapshot file)
 
-`crewmux board export <name> [--out <file>]` writes one self-contained HTML file with the board's
+`crewmux-leap board export <name> [--out <file>]` writes one self-contained HTML file with the board's
 data embedded — no polling, no token, marked "snapshot <time>"; default path
-`.crewmux/boards/<name>-<yyyymmdd-hhmm>.html` (printed). Safe to attach to a PR or send to someone:
+`.agents/boards/<name>-<yyyymmdd-hhmm>.html` (printed). Safe to attach to a PR or send to someone:
 it contains only the board. `team` needs the harness running; other boards are read from disk.
 
 ## 5.3 Board recipes (`kind`)
@@ -434,10 +435,10 @@ The two auditors (taskflow, database) each issue a receipt; a receipt only count
 
 ## 6. Rules
 
-- Do not edit `.crewmux/state/`, other projects' `.crewmux/`, or the user's global CLI configs
-  (`~/.claude*`, `~/.codex/config.toml`, …) to wire up the harness. Use `.crewmux/` only.
+- Do not edit `.agents/state/`, other projects' `.agents/`, or the user's global CLI configs
+  (`~/.claude*`, `~/.codex/config.toml`, …) to wire up the harness. Use `.agents/` only.
 - Do not `close` your own role, and do not close other roles that are working, unless the human asked.
-- Never put secrets (API keys, tokens) in `.crewmux/`. Use env var **names** only.
-- After every config edit: run `crewmux doctor` and report the result. Label what you verified
+- Never put secrets (API keys, tokens) in `.agents/`. Use env var **names** only.
+- After every config edit: run `crewmux-leap doctor` and report the result. Label what you verified
   by running it versus what you only read.
-- If a change needs the harness restarted (§3), say so — do not run `crewmux down` yourself; it stops every agent, including you.
+- If a change needs the harness restarted (§3), say so — do not run `crewmux-leap down` yourself; it stops every agent, including you.

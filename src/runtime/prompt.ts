@@ -1,4 +1,5 @@
 import { GUIDE_FILES } from "../bridge/guide.js";
+import type { LoadedConfig } from "../config/load.js";
 import { sessionMarker } from "./resume.js";
 import { HARNESS_MCP_NAME, USER, type AgentEnvelope, type ArtifactRef } from "../protocol/index.js";
 
@@ -9,8 +10,18 @@ export const WAKE_PREFIX = "[crewmux]";
 /** The AI-facing configuration guide (also served by the `guide` MCP tool). */
 export const AGENT_GUIDE = GUIDE_FILES.agent;
 
+/** Who leads the spec gate and who audits, from config; undefined when no role has an auditor server. */
+export function specGateLine(config: Pick<LoadedConfig, "roles" | "project">): string | undefined {
+  const withServer = (id: string) => Object.entries(config.roles).filter(([, b]) => b.mcp.includes(id)).map(([r]) => r);
+  const flow = withServer("taskflow");
+  const db = withServer("database");
+  if (!flow.length && !db.length) return undefined;
+  const names = (l: string[]) => (l.length ? l.join(", ") : "none");
+  return `Spec gate: lead = ${config.project.spec.leadRole} · flow auditor = ${names(flow)} · DB auditor = ${names(db)}`;
+}
+
 /** Prepended to every role prompt: tells the agent how it is wired, not how to do its job. */
-export function harnessPreamble(project: string, role: string, agentId: string, sessionId: string, { watch = false }: { watch?: boolean } = {}): string {
+export function harnessPreamble(project: string, role: string, agentId: string, sessionId: string, { watch = false, specGate }: { watch?: boolean; specGate?: string | undefined } = {}): string {
   return [
     `You are running inside crewmux-leap as role "${role}" (agent "${agentId}") in project "${project}". (${sessionMarker(sessionId)})`,
     "Other agents run at the same time, each in its own terminal, and a human may be watching yours.",
@@ -30,6 +41,7 @@ export function harnessPreamble(project: string, role: string, agentId: string, 
     "Compact at task boundaries only: after a task is finished and reported, before unrelated new work, or after reading long logs/diffs you no longer need (list_agents shows each agent's context size; above ~70% is a good time).",
     "Never compact mid-task or while waiting for an answer that needs the details. Before compacting, make sure what matters survives: put decisions, file paths, open TODOs and pending message ids in `focus` (or share them with report_artifact).",
     `These tools belong to the MCP server named \`${HARNESS_MCP_NAME}\` (shown as mcp__${HARNESS_MCP_NAME}__send_message, ${HARNESS_MCP_NAME}.send_message, …; if your CLI defers MCP tools, search for "${HARNESS_MCP_NAME}"). Built-in tools with similar names (e.g. a collaboration/subagent send_message) do NOT reach this team — never use them for it.`,
+    ...(specGate ? [specGate] : []),
     "The team is configured in .agents/ of this project (roles.yaml, agents/, prompts/).",
     `Before changing it (roles, CLIs, models, permissions), call guide(topic) (full text: ${AGENT_GUIDE}).`,
     "Shell commands: `crewmux-leap status` · `crewmux-leap open <role>` (re-reads roles.yaml) · `crewmux-leap close <role>` · `crewmux-leap restart <role>` (applies config changes; you may restart yourself or others — do not ask the human to run it) · `crewmux-leap doctor` after every config edit.",

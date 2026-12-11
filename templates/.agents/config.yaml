@@ -21,3 +21,7 @@ delivery:
 #     ready: "tcp"
 #   idleMinutes: 10          # stop a preview nobody looked at for this long
 #   maxRunning: 4            # most programs running at once (min 2)
+
+# Spec gate (docs/spec-format.md): the role that writes specs and asks you about conflicts.
+# spec:
+#   leadRole: planner

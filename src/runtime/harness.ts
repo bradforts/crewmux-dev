@@ -16,7 +16,7 @@ import { createWorktree } from "../workspace/worktree.js";
 import * as tmux from "../terminal/tmux.js";
 import { PANEL_COLUMNS } from "../terminal/chrome.js";
 import { BoardName, boardUrl, newId, PROGRESS_BOARD, TEAM_BOARD, USER, type AgentEnvelope, type AgentSessionInfo, type ArtifactRef, type Board, type HarnessEvent } from "../protocol/index.js";
-import { formatDelivery, harnessPreamble } from "./prompt.js";
+import { formatDelivery, harnessPreamble, specGateLine } from "./prompt.js";
 import { findCodexSession, resolveResume } from "./resume.js";
 import { prepareVendor } from "./vendor-setup.js";
 import { contextUsage, type ContextUsage } from "./usage.js";
@@ -178,7 +178,7 @@ export class Harness {
     const prev = fresh ? undefined : this.store?.lastSession(role);
     const resumeId = resolveResume(prev && { harnessSessionId: prev.id, kind: prev.kind, cwd: prev.cwd, ...(prev.providerSessionId ? { providerSessionId: prev.providerSessionId } : {}) }, def, cwd);
     const providerSessionId = resumeId ?? (launcher.presetSessionId(def) ? randomUUID() : undefined);
-    const systemPrompt = [harnessPreamble(this.config.project.project, role, def.id, sessionId, { watch: !!binding.watch }), buildRolePrompt(this.config, role)].filter(Boolean).join("\n\n");
+    const systemPrompt = [harnessPreamble(this.config.project.project, role, def.id, sessionId, { watch: !!binding.watch, specGate: specGateLine(this.config) }), buildRolePrompt(this.config, role)].filter(Boolean).join("\n\n");
 
     const spec = launcher.build(def, {
       sessionId, role, systemPrompt, token, mcpUrl: this.mcp.url,

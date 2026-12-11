@@ -112,6 +112,25 @@ kind: grok            # claude | codex | grok | custom
 Or simply ask any agent: *"add Grok as a new role"* — it calls the `guide` tool and does it.
 Every field is documented in [docs/agent-guide.md](docs/agent-guide.md).
 
+## Spec gate: flow and data model before the plan
+
+crewmux-leap adds a gate between "an idea" and "a plan". For a feature, the lead (`planner`) writes two files,
+`.agents/knowledge/specs/<feature>/flow.md` (steps and APIs) and `db-relationship.md` (collections), in a small
+fenced-YAML format. Two other agents, each with its own MCP server, audit them independently:
+`taskflow` (claude, flow) and `dba` (codex, data model). They run the same deterministic checks (unknown
+collection, field in the API but not in the DB, type mismatch, missing required field, dangling ref, cycles, ...),
+negotiate conflicts (at most 2 rounds) and give the human one plain-text question with options. When both
+sign a receipt for the current bytes of both files, `plan_add` writes `.agents/plans/<feature>/PLAN.md`; until then
+it refuses, and a hand-written plan shows a red "spec not signed" banner on the plan board. The human can keep a
+finding as is (a waiver, recorded with the human's own words); any edit to the spec expires waivers.
+
+```bash
+crewmux-leap open taskflow && crewmux-leap open dba   # the auditors are autostart: false
+```
+
+Then ask the planner to spec a feature. Grammar, every finding code with an example, the workflow and waivers:
+[docs/spec-format.md](docs/spec-format.md).
+
 ## Security
 
 - The MCP server listens on `127.0.0.1` only; each agent session gets its own bearer token, and

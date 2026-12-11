@@ -78,6 +78,24 @@ describe("harness preamble", () => {
   });
 });
 
+describe("spec gate preamble line", () => {
+  const cfg = (roles: Record<string, { mcp: string[] }>, leadRole = "planner") => ({ roles, project: { spec: { leadRole } } }) as never;
+
+  it("names the lead and the auditors from config", async () => {
+    const { specGateLine, harnessPreamble } = await import("../src/runtime/prompt.js");
+    const line = specGateLine(cfg({ planner: { mcp: [] }, taskflow: { mcp: ["taskflow"] }, dba: { mcp: ["database"] } }));
+    expect(line).toBe("Spec gate: lead = planner · flow auditor = taskflow · DB auditor = dba");
+    expect(harnessPreamble("web", "coder", "codex", "s_1", { specGate: line })).toContain(line);
+  });
+
+  it("lists several auditors, and is omitted when no role audits", async () => {
+    const { specGateLine, harnessPreamble } = await import("../src/runtime/prompt.js");
+    expect(specGateLine(cfg({ a: { mcp: ["taskflow"] }, b: { mcp: ["taskflow", "database"] } }, "lead"))).toBe("Spec gate: lead = lead · flow auditor = a, b · DB auditor = b");
+    expect(specGateLine(cfg({ planner: { mcp: [] } }))).toBeUndefined();
+    expect(harnessPreamble("web", "planner", "claude", "s_1")).not.toContain("Spec gate");
+  });
+});
+
 describe("role stdio MCP servers", () => {
   const s = { name: "taskflow", command: "/usr/bin/node", args: ["/x/cli.js", "mcp", "taskflow"], env: { LEAP_ROLE: "taskflow" } };
 

@@ -30,10 +30,19 @@ describe("templates/.agents", () => {
   it("loads and cross-validates", () => {
     const cfg = loadConfig(join(scaffold(), "some", "deep")); // walks up like git — dir need not exist
     expect([...cfg.agents.keys()].sort()).toEqual(["claude", "codex"]);
-    expect(Object.keys(cfg.roles).sort()).toEqual(["clean-code", "coder", "coordinator", "planner", "reviewer"]);
+    expect(Object.keys(cfg.roles).sort()).toEqual(["clean-code", "coder", "coordinator", "dba", "planner", "reviewer", "taskflow"]);
     expect(cfg.project.isolation).toBe("shared");
     expect(cfg.policy.paths.deny).toContain("*.env");
     expect(Object.entries(cfg.roles).filter(([, b]) => b.autostart).map(([r]) => r)).toEqual(["planner", "coder"]);
+  });
+
+  it("ships the spec-gate auditors: taskflow (claude) and dba (codex), opened on demand", () => {
+    const cfg = loadConfig(scaffold());
+    expect(cfg.roles.taskflow).toMatchObject({ agent: "claude", mcp: ["taskflow"], prompt: "taskflow.md", autostart: false });
+    expect(cfg.roles.dba).toMatchObject({ agent: "codex", mcp: ["database"], prompt: "dba.md", autostart: false });
+    expect(buildRolePrompt(cfg, "taskflow")).toContain("spec_check");
+    expect(buildRolePrompt(cfg, "dba")).toContain("db_spec_audit");
+    expect(buildRolePrompt(cfg, "planner")).toContain("plan_add");
   });
 
   it("clean-code prompt = role prompt + rules file, in order", () => {
