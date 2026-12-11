@@ -190,6 +190,8 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
   return out;
 }
 
+const ONE_LINE = /^[^\r\n]*$/;
+
 /** Input schemas (zod raw shapes) — shared by the MCP server and by tests. */
 export const TOOL_INPUTS = {
   list_agents: {},
@@ -246,8 +248,8 @@ export const TOOL_INPUTS = {
   },
   plan_add: {
     feature: z.string(),
-    title: z.string().min(1).max(200),
-    items: z.array(z.string().min(1)).min(1).max(100).describe("One checklist item each"),
+    title: z.string().min(1).max(200).regex(ONE_LINE, "no line breaks"),
+    items: z.array(z.string().min(1).regex(ONE_LINE, "no line breaks")).min(1).max(100).describe("One checklist item each"),
   },
 } as const;
 

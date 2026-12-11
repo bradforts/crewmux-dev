@@ -3,13 +3,14 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { BoardStore } from "../persistence/boards.js";
 import { PLAN_BOARD, TEAM_BOARD, type Board, type BoardSummary } from "../protocol/index.js";
 import { specStatus } from "../spec/status.js";
+import { FEATURE_RE } from "../spec/store.js";
 import { planBoard, planNotice } from "./plan-board.js";
 
 /**
  * Every board of one project, resolved the same way for the web server and `crewmux-leap board export`:
  *
  *   team → generated from the run (needs a running harness: `team` option)
- *   plan → the authored board if an agent wrote one (authored wins), else generated from the plan markdown file
+ *   plan → the plan_add plan (.agents/state/current-plan) if it exists; else the authored board if an agent wrote one; else generated from the plan markdown file
  *   else → authored (.agents/state/boards/<name>.json)
  *
  * This is the IO edge for the plan file: it is re-parsed only when its mtime/size change.
@@ -30,7 +31,7 @@ export const DEFAULT_PLAN_FILES = (agentDirName: string) => ["plan.md", "PLAN.md
 const MAX_PLAN_BYTES = 512 * 1024;
 
 /** The plans plan_add writes: .agents/plans/<feature>/PLAN.md. */
-const PLAN_OF_FEATURE = /^\.agents\/plans\/([a-z0-9-]+)\/PLAN\.md$/;
+const PLAN_OF_FEATURE = /^\.agents\/plans\/([^/]+)\/PLAN\.md$/;
 
 export class ProjectBoards {
   readonly store: BoardStore;
@@ -46,6 +47,7 @@ export class ProjectBoards {
 
   get(name: string): Board | undefined {
     if (name === TEAM_BOARD) return this.opts.team?.();
+    if (name === PLAN_BOARD && this.pointedPlan()) return this.planFromFile();
     const authored = this.store.get(name);
     if (authored || name !== PLAN_BOARD) return authored;
     return this.planFromFile();
@@ -58,7 +60,8 @@ export class ProjectBoards {
   list(): BoardSummary[] {
     const rows: BoardSummary[] = [];
     if (this.opts.team) rows.push({ name: TEAM_BOARD, title: "Team (generated)", source: "generated", updatedAt: this.now(), updatedBy: "harness" });
-    const names = this.store.names();
+    const pointed = this.pointedPlan();
+    const names = this.store.names().filter((n) => !(pointed && n === PLAN_BOARD)); // plan_add's plan wins over an authored one
     for (const name of names) {
       try {
         const b = this.store.get(name);
@@ -92,6 +95,13 @@ export class ProjectBoards {
     } catch {
       return [];
     }
+  }
+
+  /** True when current-plan names a plan file that exists inside the project. */
+  private pointedPlan(): boolean {
+    const [pointer] = this.currentPlan();
+    const found = pointer ? this.locatePlan() : undefined;
+    return found !== undefined && !found.outside && found.rel === pointer;
   }
 
   private planCandidates(): string[] {
@@ -135,6 +145,7 @@ export class ProjectBoards {
   private withSpecBanner(rel: string, board: Board): Board {
     const feature = PLAN_OF_FEATURE.exec(rel)?.[1];
     if (!feature) return board;
+    if (!FEATURE_RE.test(feature)) return { ...board, banner: { text: "spec not signed: invalid feature name", status: "blocked" } };
     const status = specStatus(this.opts.agentDir, feature);
     if (status.clean) return board;
     return { ...board, banner: { text: `spec not signed: ${status.reasons.join("; ")}`.slice(0, 500), status: "blocked" } };

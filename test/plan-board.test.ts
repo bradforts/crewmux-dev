@@ -256,6 +256,27 @@ describe("plan board spec-gate banner", () => {
     expect(b.columns[0]!.cards[0]!.title).toBe("one");
   });
 
+  it("the plan_add plan wins over an authored plan board, in get and list", () => {
+    const { root, agents } = setup();
+    sign(agents);
+    const b = new ProjectBoards({ root, agentDir: agents });
+    b.put({ ...b.get("plan")!, name: "plan", title: "Authored", columns: [{ id: "c", title: "c", cards: [{ id: "k", title: "authored card", status: "todo" }] }] } as never);
+    expect(b.get("plan")!.columns[0]!.cards[0]!.title).toBe("one");
+    const rows = b.list().filter((r) => r.name === "plan");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.source).toBe("file");
+  });
+
+  it("a plan path with an invalid feature name does not throw; banner says so", () => {
+    const { root, agents } = setup();
+    mkdirSync(join(agents, "plans/-x"), { recursive: true });
+    writeFileSync(join(agents, "plans/-x/PLAN.md"), "- [ ] bad\n");
+    writeFileSync(join(agents, "state/current-plan"), ".agents/plans/-x/PLAN.md\n");
+    const b = new ProjectBoards({ root, agentDir: agents });
+    expect(b.get("plan")!.banner?.text).toBe("spec not signed: invalid feature name");
+    expect(b.list()).toHaveLength(1);
+  });
+
   it("a pointer that escapes the project is ignored", () => {
     const { root, agents } = setup();
     writeFileSync(join(agents, "state/current-plan"), "../../etc/passwd\n");

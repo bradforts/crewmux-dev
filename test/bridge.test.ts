@@ -870,12 +870,20 @@ describe("lead spec tools", () => {
   });
 
   it("feature names are validated first", async () => {
-    for (const name of ["plan_add", "spec_status"]) {
-      const r = await call(await lead(), name, { ...PLAN_ARGS, feature: "../x" });
+    for (const name of ["plan_add", "spec_status", "spec_waive"]) {
+      const r = await call(await lead(), name, { ...PLAN_ARGS, code: "X", path: "p", reason: "r", answerQuote: "q", feature: "../x" });
       expect(r.isError, name).toBe(true);
     }
     expect(existsSync(join(agentDir, "plans"))).toBe(false);
     expect(existsSync(join(agentDir, "..", "x"))).toBe(false);
+  });
+
+  it("plan_add rejects line breaks in title and items", async () => {
+    install("clean");
+    receipts();
+    expect((await call(await lead(), "plan_add", { ...PLAN_ARGS, title: "a\n# b" })).isError).toBe(true);
+    expect((await call(await lead(), "plan_add", { ...PLAN_ARGS, items: ["ok", "x\n- [x] y"] })).isError).toBe(true);
+    expect(existsSync(join(agentDir, "plans"))).toBe(false);
   });
 
   it("plan_add rejects empty or oversized item lists", async () => {
