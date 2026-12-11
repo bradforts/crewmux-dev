@@ -2,7 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync, type Stats } from "no
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { BoardStore } from "../persistence/boards.js";
 import { PLAN_BOARD, TEAM_BOARD, type Board, type BoardSummary } from "../protocol/index.js";
-import { specStatus } from "../spec/status.js";
+import { headerMatches, parsePlanHeader, type PlanHeader, specStatus } from "../spec/status.js";
 import { FEATURE_RE } from "../spec/store.js";
 import { planBoard, planNotice } from "./plan-board.js";
 
@@ -35,7 +35,7 @@ const PLAN_OF_FEATURE = /^\.agents\/plans\/([^/]+)\/PLAN\.md$/;
 
 export class ProjectBoards {
   readonly store: BoardStore;
-  private cache?: { key: string; board: Board };
+  private cache?: { key: string; board: Board; header?: PlanHeader };
 
   constructor(private readonly opts: ProjectBoardsOptions) {
     this.store = new BoardStore(join(opts.agentDir, "state", "boards"));
@@ -137,18 +137,28 @@ export class ProjectBoards {
     const { real, st } = found;
     if (st.size > MAX_PLAN_BYTES) return planNotice(rel, `${rel} is larger than ${MAX_PLAN_BYTES / 1024} KB — split it into smaller plans`, this.now());
     const key = `${real}\0${st.mtimeMs}\0${st.size}`;
-    if (this.cache?.key !== key) this.cache = { key, board: planBoard({ markdown: readFileSync(real, "utf8"), source: rel, mtime: Math.round(st.mtimeMs) }) };
-    return this.withSpecBanner(rel, this.cache.board);
+    if (this.cache?.key !== key) {
+      const markdown = readFileSync(real, "utf8");
+      const header = parsePlanHeader(markdown);
+      this.cache = { key, board: planBoard({ markdown, source: rel, mtime: Math.round(st.mtimeMs) }), ...(header ? { header } : {}) };
+    }
+    return this.withSpecBanner(rel, this.cache.board, this.cache.header);
   }
 
-  /** A plan under .agents/plans/<feature>/ keeps its cards but is flagged while that feature's spec is not signed. Not cached: the spec changes without the plan. */
-  private withSpecBanner(rel: string, board: Board): Board {
+  /**
+   * A plan under .agents/plans/<feature>/ keeps its cards but is flagged while that feature's spec is not signed, or
+   * while its spec-gate header (written by plan_add) does not name the spec and receipts that are signed now.
+   * Not cached: the spec changes without the plan.
+   */
+  private withSpecBanner(rel: string, board: Board, header: PlanHeader | undefined): Board {
     const feature = PLAN_OF_FEATURE.exec(rel)?.[1];
     if (!feature) return board;
     if (!FEATURE_RE.test(feature)) return { ...board, banner: { text: "spec not signed: invalid feature name", status: "blocked" } };
     const status = specStatus(this.opts.agentDir, feature);
-    if (status.clean) return board;
-    return { ...board, banner: { text: `spec not signed: ${status.reasons.join("; ")}`.slice(0, 500), status: "blocked" } };
+    if (!status.clean) return { ...board, banner: { text: `spec not signed: ${status.reasons.join("; ")}`.slice(0, 500), status: "blocked" } };
+    if (!header) return { ...board, banner: { text: "spec not signed: PLAN.md has no spec-gate header", status: "blocked" } };
+    if (!headerMatches(header, status)) return { ...board, banner: { text: "spec not signed: PLAN.md was written for a different spec version", status: "blocked" } };
+    return board;
   }
 }
 

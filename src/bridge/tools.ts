@@ -5,7 +5,7 @@ import { ArtifactKind, BoardContent, BoardName, CHECKLIST_BOARDS, MessageType, n
 import type { EventBus } from "../core/event-bus.js";
 import type { PathPolicy } from "../core/policy-engine.js";
 import type { SessionRegistry } from "../core/session-registry.js";
-import { specStatus } from "../spec/status.js";
+import { formatPlanHeader, specStatus } from "../spec/status.js";
 import { addWaiver, assertFeature } from "../spec/store.js";
 import { writeArtifact } from "../workspace/artifacts.js";
 import { findSections, loadSections } from "./guide.js";
@@ -487,7 +487,7 @@ export function createToolHandlers(deps: BridgeDeps, caller: CallerIdentity) {
         const { taskflow, database } = status.receipts;
         if (!status.clean || !taskflow || !database) throw new ToolError(`spec not signed: ${status.reasons.join("; ")}`);
         const waived = status.findings.filter((f) => f.waived);
-        const header = `<!-- spec-gate feature=${input.feature} flow=${status.flowSha256} db=${status.dbSha256} taskflow=${taskflow.id} database=${database.id} waivers=${waived.length} -->`;
+        const header = formatPlanHeader({ feature: input.feature, flow: status.flowSha256!, db: status.dbSha256!, taskflow: taskflow.id, database: database.id, waivers: waived.length });
         const lines = [header, `# ${input.title}`];
         if (waived.length) lines.push(`> Active waivers: ${waived.map((f) => `${f.code} ${f.path}`).join(" · ")}`);
         lines.push(...input.items.map((item) => `- [ ] ${item}`));

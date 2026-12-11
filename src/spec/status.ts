@@ -40,3 +40,28 @@ export function specStatus(agentsDir: string, feature: string): SpecStatus {
   }
   return { feature, clean: reasons.length === 0, reasons, flowSha256: spec.flowSha256, dbSha256: spec.dbSha256, findings, receipts, waivers };
 }
+
+/** The first line plan_add writes into PLAN.md: which spec bytes and which receipts the plan was built on. */
+export interface PlanHeader {
+  feature: string;
+  flow: string;
+  db: string;
+  taskflow: string;
+  database: string;
+  waivers: number;
+}
+
+export const formatPlanHeader = (h: PlanHeader): string =>
+  `<!-- spec-gate feature=${h.feature} flow=${h.flow} db=${h.db} taskflow=${h.taskflow} database=${h.database} waivers=${h.waivers} -->`;
+
+const HEADER_RE = /^<!-- spec-gate feature=(\S+) flow=(\S+) db=(\S+) taskflow=(\S+) database=(\S+) waivers=(\d+) -->$/;
+
+/** The spec-gate header on the first line of a plan, or undefined when there is none. */
+export function parsePlanHeader(markdown: string): PlanHeader | undefined {
+  const m = HEADER_RE.exec(markdown.replace(/^﻿/, "").split(/\r?\n/, 1)[0]!.trim());
+  return m ? { feature: m[1]!, flow: m[2]!, db: m[3]!, taskflow: m[4]!, database: m[5]!, waivers: Number(m[6]) } : undefined;
+}
+
+/** True when the header names the spec bytes and the receipts that make the status clean now. */
+export const headerMatches = (h: PlanHeader, s: SpecStatus): boolean =>
+  h.flow === s.flowSha256 && h.db === s.dbSha256 && h.taskflow === s.receipts.taskflow?.id && h.database === s.receipts.database?.id;

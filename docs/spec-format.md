@@ -265,5 +265,6 @@ auditors cannot waive; the lead records it right after the answer with
 ## 5. Limits
 
 Agents have file tools, so a lead could write PLAN.md by hand. The gate is enforced by `plan_add` refusing, by the
-plan board's red "spec not signed" banner on any `.agents/plans/<feature>/PLAN.md` without matching receipts, and by
+plan board's red "spec not signed" banner on any `.agents/plans/<feature>/PLAN.md` while the spec is not clean, or
+whose first-line `spec-gate` header (written by `plan_add`) is missing or names other file hashes or receipts, and by
 the planner prompt. Forging an auditor's receipt by hand (same user, same machine) is out of scope: there are no signing keys.

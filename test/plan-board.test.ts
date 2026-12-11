@@ -230,11 +230,21 @@ describe("plan board spec-gate banner", () => {
     writeFileSync(join(root, "plan.md"), "- [ ] fallback\n");
     return { root, agents, p };
   };
-  const sign = (agents: string) => {
+  const signOnly = (agents: string) => {
     const s = specStatus(agents, "feat");
     for (const auditor of ["taskflow", "database"] as const) {
       writeReceipt(agents, { feature: "feat", auditor, role: auditor, flowSha256: s.flowSha256!, dbSha256: s.dbSha256!, findings: [], verdict: "clean" });
     }
+  };
+  /** The header plan_add writes, for the spec and receipts as they are now. */
+  const writeSignedPlan = (agents: string) => {
+    const s = specStatus(agents, "feat");
+    const header = `<!-- spec-gate feature=feat flow=${s.flowSha256} db=${s.dbSha256} taskflow=${s.receipts.taskflow!.id} database=${s.receipts.database!.id} waivers=0 -->`;
+    writeFileSync(join(agents, "plans/feat/PLAN.md"), `${header}\n# Ship\n- [ ] one\n`);
+  };
+  const sign = (agents: string) => {
+    signOnly(agents);
+    writeSignedPlan(agents);
   };
 
   it("current-plan pointer wins over plan.md; signed spec -> no banner", () => {
@@ -254,6 +264,32 @@ describe("plan board spec-gate banner", () => {
     expect(b.banner?.text.startsWith("spec not signed:")).toBe(true);
     expect(b.banner?.text).toContain("older flow.md");
     expect(b.columns[0]!.cards[0]!.title).toBe("one");
+  });
+
+  it("a signed spec but a PLAN.md with no spec-gate header (written by hand) -> banner", () => {
+    const { root, agents } = setup();
+    signOnly(agents);
+    const b = new ProjectBoards({ root, agentDir: agents }).get("plan")!;
+    expect(b.banner).toEqual({ text: "spec not signed: PLAN.md has no spec-gate header", status: "blocked" });
+    expect(b.columns[0]!.cards[0]!.title).toBe("one");
+  });
+
+  it("a PLAN.md written for spec A, after the spec is edited to B and re-signed -> banner", () => {
+    const { root, agents, p } = setup();
+    sign(agents);
+    writeFileSync(p.flow, `${readFileSync(p.flow, "utf8")}\nedited\n`);
+    signOnly(agents);
+    expect(specStatus(agents, "feat").clean).toBe(true);
+    const b = new ProjectBoards({ root, agentDir: agents }).get("plan")!;
+    expect(b.banner).toEqual({ text: "spec not signed: PLAN.md was written for a different spec version", status: "blocked" });
+  });
+
+  it("same files re-signed (new receipt ids) -> the old plan is for a different spec version", () => {
+    const { root, agents } = setup();
+    sign(agents);
+    signOnly(agents);
+    const b = new ProjectBoards({ root, agentDir: agents }).get("plan")!;
+    expect(b.banner?.text).toBe("spec not signed: PLAN.md was written for a different spec version");
   });
 
   it("the plan_add plan wins over an authored plan board, in get and list", () => {
