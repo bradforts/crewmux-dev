@@ -77,3 +77,30 @@ describe("harness preamble", () => {
     expect(p).toContain('"[crewmux]"');
   });
 });
+
+describe("role stdio MCP servers", () => {
+  const s = { name: "taskflow", command: "/usr/bin/node", args: ["/x/cli.js", "mcp", "taskflow"], env: { LEAP_ROLE: "taskflow" } };
+
+  it("claude: role stdio servers join mcpServers and allowedTools", () => {
+    const spec = launcherFor("claude").build(def({ id: "claude", kind: "claude" }), { ...ctx, stdioServers: [s] });
+    const mcp = JSON.parse(argAfter(spec.args, "--mcp-config")!);
+    expect(mcp.mcpServers.taskflow).toEqual({ type: "stdio", command: s.command, args: s.args, env: s.env });
+    expect(argAfter(spec.args, "--allowedTools")).toBe("mcp__harness,mcp__taskflow");
+  });
+
+  it("codex: role stdio servers as -c mcp_servers.<id>.command/args/env", () => {
+    const db = { name: "database", command: "/usr/bin/node", args: ["/x/cli.js", "mcp", "database"], env: { LEAP_ROLE: "dba" } };
+    const spec = launcherFor("codex").build(def({ id: "codex", kind: "codex" }), { ...ctx, stdioServers: [db] });
+    expect(spec.args).toContain('mcp_servers.database.command="/usr/bin/node"');
+    expect(spec.args).toContain('mcp_servers.database.args=["/x/cli.js","mcp","database"]');
+    expect(spec.args).toContain('mcp_servers.database.env={LEAP_ROLE="dba"}');
+    expect(spec.args).toContain('mcp_servers.database.default_tools_approval_mode="approve"');
+  });
+
+  it("no stdioServers → argv identical to before", () => {
+    for (const kind of ["claude", "codex"] as const) {
+      const d = def({ id: kind, kind });
+      expect(launcherFor(kind).build(d, { ...ctx, stdioServers: [] })).toEqual(launcherFor(kind).build(d, ctx));
+    }
+  });
+});

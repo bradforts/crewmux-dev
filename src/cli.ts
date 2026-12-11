@@ -273,6 +273,7 @@ async function serve(roles: string[]): Promise<void> {
     log,
     debug: process.env.CREWMUX_LEAP_DEBUG === "1",
     panelArgv: [...selfArgv(), "panel"],
+    self: selfArgv(),
   });
   try {
     await harness.start();

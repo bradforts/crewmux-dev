@@ -65,7 +65,7 @@ describe.skipIf(!hasTmux)("e2e: native CLIs in tmux, talking through the harness
     await tmux.newSession(SESSION, "harness", root, ["sleep", "600"]);
     await tmux.runAll(chromeCommands({ cli: CLI, cwd: root })); // must be accepted by real tmux
     // Sidebar stand-in: a pane that would swallow input if messages were sent to the window instead of the agent pane.
-    harness = new Harness(loadConfig(root), { tmuxSession: SESSION, watchIntervalMs: 200, usageIntervalMs: 200, wakeIntervalMs: 200, panelArgv: ["cat"] });
+    harness = new Harness(loadConfig(root), { self: [process.execPath], tmuxSession: SESSION, watchIntervalMs: 200, usageIntervalMs: 200, wakeIntervalMs: 200, panelArgv: ["cat"] });
     harness.bus.subscribe((e) => events.push(e));
     await harness.start();
     control = await startControlServer(harness, join(root, ".agents"));
@@ -218,7 +218,7 @@ describe.skipIf(!hasTmux)("e2e: native CLIs in tmux, talking through the harness
     ].join("\n"));
     writeFileSync(join(root2, ".agents/policy.yaml"), "paths: { deny: [] }\n");
     writeFileSync(join(root2, ".agents/roles.yaml"), "roles:\n  writer: { agent: fake }\n");
-    const second = new Harness(loadConfig(root2), { tmuxSession: SESSION, watchIntervalMs: 200, usageIntervalMs: 200 });
+    const second = new Harness(loadConfig(root2), { self: [process.execPath], tmuxSession: SESSION, watchIntervalMs: 200, usageIntervalMs: 200 });
     const seen: HarnessEvent[] = [];
     second.bus.subscribe((e) => seen.push(e));
     await second.start();
@@ -498,7 +498,7 @@ describe("e2e: live before/after previews of a board card, served by the harness
 
     const events: HarnessEvent[] = [];
     const previewDir = join(mkdtempSync(join(tmpdir(), "harness-e2e-cache-")), "previews"); // never the real ~/.cache
-    harness = new Harness(loadConfig(root), { tmuxSession: "crewmux-leap-e2e-preview-unused", previewDir });
+    harness = new Harness(loadConfig(root), { self: [process.execPath], tmuxSession: "crewmux-leap-e2e-preview-unused", previewDir });
     harness.bus.subscribe((e) => events.push(e));
     await harness.start();
     const token = JSON.parse(readFileSync(join(root, ".agents/state/board-view.json"), "utf8")).token as string;

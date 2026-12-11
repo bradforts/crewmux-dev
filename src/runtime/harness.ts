@@ -28,6 +28,7 @@ import { MessageFeed } from "./message-feed.js";
 import type { WatchConfig } from "../config/schema.js";
 import { PreviewManager, referencedShas } from "./previews.js";
 import { isProposalEvent, ProposalBook, proposalShas } from "./proposals.js";
+import { resolveRoleMcp } from "../config/role-mcp.js";
 import { changedFiles, resolveCommit } from "../workspace/git.js";
 
 
@@ -39,6 +40,8 @@ export interface HarnessOptions {
   debug?: boolean; // log every MCP call (method + tool name) in the harness window
   /** Command for the sidebar pane in each agent window (`agent panel`); omitted = no sidebar. */
   panelArgv?: string[];
+  /** argv that re-runs this CLI (node + script); built-in role MCP servers launch as `<self> mcp <id>`. */
+  self: string[];
   dbFile?: string; // default .agents/state/harness.db
   /** Where preview worktrees, logs and pid files go (tests); default defaultPreviewDir (user cache). */
   previewDir?: string;
@@ -180,6 +183,7 @@ export class Harness {
       sessionId, role, systemPrompt, token, mcpUrl: this.mcp.url,
       ...(binding.model ? { model: binding.model } : {}),
       ...(binding.compactAt ? { compactAt: binding.compactAt } : {}),
+      ...(binding.mcp.length ? { stdioServers: resolveRoleMcp(this.config, role, this.opts.self) } : {}),
       ...(providerSessionId ? { providerSessionId } : {}),
       ...(resumeId ? { resumeId } : {}),
     });

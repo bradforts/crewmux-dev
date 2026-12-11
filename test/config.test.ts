@@ -1,9 +1,10 @@
-import { cpSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadSections, searchSections } from "../src/bridge/guide.js";
 import { assertNoLegacyDir, buildRolePrompt, loadConfig } from "../src/config/load.js";
+import { resolveRoleMcp } from "../src/config/role-mcp.js";
 import { ProjectConfig, previewEnvWarnings } from "../src/config/schema.js";
 
 const TEMPLATE = resolve(import.meta.dirname, "../templates/.agents");
@@ -137,5 +138,44 @@ describe("preview config", () => {
     expect(w).toHaveLength(1);
     expect(w[0]).toContain("MONGODB_URI");
     for (const k of ["API_KEY", "LINE_TOKEN", "SHEET_SECRET"]) expect(previewEnvWarnings({ [k]: "x" })).toHaveLength(1);
+  });
+});
+
+describe("per-role mcp servers", () => {
+  const BASE = `  planner: { agent: claude }\n  coder: { agent: codex }\n  reviewer: { agent: claude }\n`;
+  const withMcp = (rolesYaml: string, files: Record<string, string> = {}) => {
+    const root = scaffold();
+    writeFileSync(join(root, ".agents", "roles.yaml"), `roles:\n${rolesYaml}`);
+    if (Object.keys(files).length) mkdirSync(join(root, ".agents", "mcp"));
+    for (const [name, body] of Object.entries(files)) writeFileSync(join(root, ".agents", "mcp", name), body);
+    return root;
+  };
+
+  it("unknown mcp id fails", () => {
+    expect(() => loadConfig(withMcp(`  auditor: { agent: claude, mcp: [nope] }\n${BASE}`))).toThrow('roles.yaml: role "auditor" → unknown mcp server "nope"');
+  });
+
+  it("mcp on a custom or grok agent fails", () => {
+    for (const kind of ["custom", "grok"]) {
+      const root = withMcp(`  auditor: { agent: other, mcp: [taskflow] }\n${BASE}`);
+      writeFileSync(join(root, ".agents", "agents", "other.yaml"), `id: other\nkind: ${kind}\ncommand: foo\n`);
+      expect(() => loadConfig(root)).toThrow('roles.yaml: role "auditor": mcp servers are supported only for claude and codex agents');
+    }
+  });
+
+  it("defaults: mcp [] and spec.leadRole planner", () => {
+    const cfg = loadConfig(scaffold());
+    expect(cfg.roles.planner!.mcp).toEqual([]);
+    expect(cfg.project.spec.leadRole).toBe("planner");
+  });
+
+  it("resolveRoleMcp builds the built-in command from self argv and sets LEAP_* env; file servers keep their own env", () => {
+    const root = withMcp(`  auditor: { agent: claude, mcp: [taskflow, lint] }\n${BASE}`, { "lint.yaml": "id: lint\ncommand: lint-mcp\nargs: [--x]\nenv: { A: b }\n" });
+    const cfg = loadConfig(root);
+    const leap = { LEAP_ROLE: "auditor", LEAP_PROJECT_ROOT: cfg.root, LEAP_AGENTS_DIR: cfg.dir };
+    expect(resolveRoleMcp(cfg, "auditor", ["/usr/bin/node", "--flag", "/x/cli.js"])).toEqual([
+      { name: "taskflow", command: "/usr/bin/node", args: ["--flag", "/x/cli.js", "mcp", "taskflow"], env: leap },
+      { name: "lint", command: "lint-mcp", args: ["--x"], env: { A: "b", ...leap } },
+    ]);
   });
 });

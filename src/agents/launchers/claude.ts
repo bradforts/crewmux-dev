@@ -19,15 +19,19 @@ export const claudeLauncher: AgentLauncher = {
   kind: "claude",
   presetSessionId: () => true,
   build(def, ctx) {
+    const stdio = ctx.stdioServers ?? [];
     const mcpConfig = JSON.stringify({
-      mcpServers: { [HARNESS_MCP_NAME]: { type: "http", url: ctx.mcpUrl, headers: { Authorization: `Bearer \${${HARNESS_ENV.token}}` } } },
+      mcpServers: {
+        [HARNESS_MCP_NAME]: { type: "http", url: ctx.mcpUrl, headers: { Authorization: `Bearer \${${HARNESS_ENV.token}}` } },
+        ...Object.fromEntries(stdio.map((s) => [s.name, { type: "stdio", command: s.command, args: s.args, env: s.env }])),
+      },
     });
     const model = ctx.model ?? def.model;
     return {
       command: def.command ?? "claude",
       args: [
         "--mcp-config", mcpConfig,
-        "--allowedTools", `mcp__${HARNESS_MCP_NAME}`, // harness tools only talk to the harness — no per-call prompt
+        "--allowedTools", [HARNESS_MCP_NAME, ...stdio.map((s) => s.name)].map((n) => `mcp__${n}`).join(","), // role servers are explicitly configured — no per-call prompt
         "--append-system-prompt", ctx.systemPrompt,
         "--name", ctx.role,
         // --resume keeps the original id (no --fork-session), so the recorded id stays valid.

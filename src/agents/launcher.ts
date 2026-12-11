@@ -1,3 +1,4 @@
+import type { StdioServer } from "../config/role-mcp.js";
 import type { AgentDefinition } from "../config/schema.js";
 
 /** Env vars every launched agent gets. Custom agents read these directly. */
@@ -19,6 +20,7 @@ export interface LaunchContext {
   providerSessionId?: string; // pre-assigned vendor session id when the vendor supports it
   resumeId?: string; // continue this vendor conversation instead of starting a new one
   compactAt?: number; // tokens — ask the CLI to auto-compact at this size (roles.yaml → compactAt)
+  stdioServers?: StdioServer[]; // extra per-role MCP servers (roles.yaml → mcp); claude and codex only
 }
 
 /** Exactly what goes into `tmux new-window`: the vendor's own CLI, untouched, plus env. */

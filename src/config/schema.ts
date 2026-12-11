@@ -73,6 +73,10 @@ export const ProjectConfig = z.object({
     }).optional(),
   }).prefault({}),
   preview: PreviewConfig.optional(),
+  spec: z.object({
+    /** Role that leads the spec workflow. */
+    leadRole: z.string().default("planner"),
+  }).prefault({}),
 });
 export type ProjectConfig = z.infer<typeof ProjectConfig>;
 
@@ -158,11 +162,21 @@ export const RoleBinding = z.object({
   autostart: z.boolean().default(true), // opened by `crewmux-leap up` without naming it
   compactAt: z.number().int().min(20_000).optional(), // tokens: the CLI auto-compacts at this size (if it supports it)
   watch: WatchConfig.optional(), // present = this role is woken by incoming messages
+  mcp: z.array(z.string().regex(/^[a-z0-9-]+$/, "lowercase, digits and - only")).default([]), // extra stdio MCP servers: built-in ids or .agents/mcp/<id>.yaml
 });
 export const RolesConfig = z.object({
   roles: z.record(z.string().regex(/^[a-z0-9-]+$/, "lowercase, digits and - only"), RoleBinding),
 });
 export type RolesConfig = z.infer<typeof RolesConfig>;
+
+/** .agents/mcp/<id>.yaml — an extra stdio MCP server a role can list under `mcp:`. */
+export const McpServerFile = z.object({
+  id: z.string().regex(/^[a-z0-9-]+$/, "lowercase, digits and - only"),
+  command: z.string().min(1),
+  args: z.array(z.string()).default([]),
+  env: z.record(z.string(), z.string()).default({}),
+});
+export type McpServerFile = z.infer<typeof McpServerFile>;
 
 /** .agents/policy.yaml — tool approvals stay with each vendor CLI; the harness only guards what it reads itself. */
 export const PolicyConfig = z.object({

@@ -2,7 +2,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parse } from "yaml";
 import type { z } from "zod";
-import { AgentDefinition, PolicyConfig, ProjectConfig, RolesConfig } from "./schema.js";
+import { BUILTIN_MCP } from "./role-mcp.js";
+import { AgentDefinition, McpServerFile, PolicyConfig, ProjectConfig, RolesConfig } from "./schema.js";
 
 export const AGENT_DIR = ".agents";
 /** The folder name before the rename to crewmux-leap; only used to explain the move. */
@@ -15,6 +16,7 @@ export interface LoadedConfig {
   agents: Map<string, AgentDefinition>;
   roles: RolesConfig["roles"];
   policy: PolicyConfig;
+  mcpServers: Map<string, McpServerFile>; // .agents/mcp/*.yaml by id
 }
 
 /** Walk up from `start` until a directory containing `name`/ is found (like git). */
@@ -60,9 +62,18 @@ export function loadConfig(start = process.cwd()): LoadedConfig {
   const policy = readYaml(join(dir, "policy.yaml"), PolicyConfig);
   const agents = new Map(readDir(join(dir, "agents"), AgentDefinition).map((a) => [a.id, a]));
 
+  const mcpServers = new Map(readDir(join(dir, "mcp"), McpServerFile).map((s) => [s.id, s]));
+
   // Cross-file integrity: every role must point to a defined agent and existing prompt.
   for (const [role, binding] of Object.entries(roles)) {
     if (!agents.has(binding.agent)) throw new Error(`roles.yaml: role "${role}" → unknown agent "${binding.agent}"`);
+    for (const id of binding.mcp) {
+      if (!(BUILTIN_MCP as readonly string[]).includes(id) && !mcpServers.has(id)) throw new Error(`roles.yaml: role "${role}" → unknown mcp server "${id}"`);
+    }
+    const kind = agents.get(binding.agent)!.kind;
+    if (binding.mcp.length && kind !== "claude" && kind !== "codex") {
+      throw new Error(`roles.yaml: role "${role}": mcp servers are supported only for claude and codex agents`);
+    }
     if (binding.prompt && !existsSync(join(dir, "prompts", binding.prompt))) {
       throw new Error(`roles.yaml: role "${role}" → missing prompt prompts/${binding.prompt}`);
     }
@@ -71,7 +82,7 @@ export function loadConfig(start = process.cwd()): LoadedConfig {
     }
   }
 
-  return { root: dirname(dir), dir, project, agents, roles, policy };
+  return { root: dirname(dir), dir, project, agents, roles, policy, mcpServers };
 }
 
 /** System prompt for a role = prompts/<prompt> + every file in `rules`, in order. Rules live in one place only. */
