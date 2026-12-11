@@ -19,8 +19,10 @@ independent auditor agents. This page is the format of those files, every findin
 
 ## 1. Block grammar
 
-Only fenced blocks whose info string is `api`, `step` or `collection` are parsed; everything else is prose (any
-language). Each block is YAML. An unknown key is a `SPEC_PARSE_ERROR`.
+Only fenced blocks whose info string is exactly `api`, `step` or `collection` (lowercase) are parsed; other fences
+are prose (any language). Each block is YAML. An unknown key is a `SPEC_PARSE_ERROR`. flow.md must have at least one
+`api` block and db-relationship.md at least one `collection` block. Close every fence: a fence left open is a
+`SPEC_PARSE_ERROR`, never prose.
 
 Field types (one mini-language for both files):
 
@@ -92,7 +94,9 @@ matches on), both sides' `file:line` as evidence, and, for conflicts, a list of 
 Each example shows the offending part only.
 
 ### SPEC_PARSE_ERROR (both, BLOCKER)
-A block is not valid YAML, has an unknown key, an unknown type, or a duplicate id. Path: `flow.md:<line>` or `db-relationship.md:<line>`.
+A block is not valid YAML, has an unknown key, an unknown type, or a duplicate id. A fence of any language is not
+closed, or is left open before a spec block. A fence is written ```` ```API ```` (any case but lowercase). flow.md has no
+`api` block, or db-relationship.md has no `collection` block. Path: `flow.md:<line>` or `db-relationship.md:<line>`.
 ```api
 id: broken
 bogus: 1

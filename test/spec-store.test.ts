@@ -75,6 +75,22 @@ describe("spec store", () => {
     expect(st.reasons).toHaveLength(1);
   });
 
+  it.each([
+    ["prose only", "# Flow\n\nnothing here\n", "# DB\n"],
+    ["uppercase fences", "```API\nid: a\n```\n", "```COLLECTION\nname: c\n```\n"],
+    ["yaml fences", "```yaml\nid: a\n```\n", "```yaml\nname: c\n```\n"],
+    ["unterminated fence", "```ts\nconst a = 1;\n", "```sql\n"],
+  ])("a spec the parser does not understand (%s) never becomes clean, even with clean receipts", (_name, flow, db) => {
+    const p = install("clean");
+    writeFileSync(p.flow, flow);
+    writeFileSync(p.db, db);
+    receipt("taskflow");
+    receipt("database");
+    const st = specStatus(agents, "feat");
+    expect(st.clean).toBe(false);
+    expect(st.findings.filter((f) => f.code === "SPEC_PARSE_ERROR" && !f.waived).length).toBeGreaterThanOrEqual(2);
+  });
+
   it("missing receipt is reported", () => {
     install("clean");
     receipt("database");

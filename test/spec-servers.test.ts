@@ -78,6 +78,19 @@ describe("auditor servers", () => {
     expect(existsSync(join(agents, "knowledge", "reviews", "feat-spec.md"))).toBe(false);
   });
 
+  it("a spec with uppercase fences (nothing the parser recognises) gets blocked receipts from both auditors and never becomes clean", async () => {
+    const p = specPaths(agents, "feat");
+    mkdirSync(p.dir, { recursive: true });
+    writeFileSync(p.flow, readFileSync(join(FIX, "clean", "flow.md"), "utf8").replaceAll("```api", "```API").replaceAll("```step", "```STEP"));
+    writeFileSync(p.db, readFileSync(join(FIX, "clean", "db-relationship.md"), "utf8").replaceAll("```collection", "```Collection"));
+    const tf = await call(await connect(createTaskflowServer(env("tf"))), "spec_receipt", { feature: "feat" });
+    const db = await call(await connect(createDatabaseServer(env("db"))), "db_spec_receipt", { feature: "feat" });
+    expect(tf.structuredContent!.verdict).toBe("blocked");
+    expect(db.structuredContent!.verdict).toBe("blocked");
+    expect(tf.structuredContent!.findings.some((f: any) => f.code === "SPEC_PARSE_ERROR" && /use ```api/.test(f.message))).toBe(true);
+    expect(specStatus(agents, "feat").clean).toBe(false);
+  });
+
   it("a missing spec file yields blocked and skips the negotiation refresh", async () => {
     const p = specPaths(agents, "feat");
     mkdirSync(p.dir, { recursive: true });

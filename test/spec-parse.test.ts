@@ -61,9 +61,9 @@ describe("spec parser", () => {
   });
 
   it("Thai prose outside blocks is ignored", () => {
-    const f = parseFlow(`สวัสดี\n\n\`\`\`ts\nid: not parsed\n\`\`\`\n\nข้อความ\n`, "flow.md");
+    const f = parseFlow(`สวัสดี\n\n\`\`\`ts\nid: not parsed\n\`\`\`\n\nข้อความ\n${apiBlock("")}`, "flow.md");
     expect(f.errors).toEqual([]);
-    expect(f.apis).toEqual([]);
+    expect(f.apis.map((a) => a.id)).toEqual(["a"]);
   });
 
   it("duplicate ids, missing keys and unknown types are errors", () => {
@@ -104,5 +104,63 @@ describe("spec parser", () => {
     expect(f.errors[0]).toMatchObject({ code: "SPEC_PARSE_ERROR", severity: "BLOCKER", owner: "both", evidence: [{ file: "flow.md", line: 3 }] });
     expect(f.errors[0]!.message).toContain("unterminated ```api block");
     expect(parseDb("```collection\nname: c\n", "d.md").errors).toHaveLength(1);
+  });
+
+  describe("a spec the parser does not understand is never free of findings", () => {
+    const API = "```api\nid: a\nmethod: POST\npath: /a\ncollection: c\nop: create\n```\n";
+    const COLL = "```collection\nname: c\nfields: { _id: objectId! }\n```\n";
+    const oneError = (errors: { code: string }[]) => {
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toMatchObject({ code: "SPEC_PARSE_ERROR", severity: "BLOCKER", owner: "both" });
+      return errors[0] as ReturnType<typeof parseFlow>["errors"][number];
+    };
+
+    it.each(["ts", "", "yaml", "API"])("an unterminated ```%s fence at the end of flow.md is a SPEC_PARSE_ERROR at its line", (lang) => {
+      const e = oneError(parseFlow(`# x\n\n${API}\n\`\`\`${lang}\nconst a = 1;\n`, "flow.md").errors);
+      expect(e.evidence[0]).toEqual({ file: "flow.md", line: 11 });
+      expect(e.message).toContain("unterminated");
+    });
+
+    it("an unterminated ~~~ fence in db-relationship.md is a SPEC_PARSE_ERROR", () => {
+      const e = oneError(parseDb(`${COLL}\n~~~sql\nselect 1;\n`, "db-relationship.md").errors);
+      expect(e.evidence[0]).toEqual({ file: "db-relationship.md", line: 6 });
+    });
+
+    it("a fence left open before an api block (it swallows the block) is a SPEC_PARSE_ERROR at the open fence", () => {
+      const f = parseFlow(`# x\n\n\`\`\`ts\nconst a = 1;\n\n${API}\n${API.replace("id: a", "id: b")}`, "flow.md");
+      const e = oneError(f.errors);
+      expect(e.evidence).toEqual([{ file: "flow.md", line: 3 }, { file: "flow.md", line: 6 }]);
+      expect(e.message).toContain("```ts");
+      expect(e.message).toContain("```api");
+      expect(f.apis.map((a) => a.id)).toEqual(["b"]);
+    });
+
+    it("a longer outer fence may show a spec block as an example", () => {
+      expect(parseFlow(`${API}\n\`\`\`\`md\n${API}\`\`\`\`\n`, "flow.md").errors).toEqual([]);
+    });
+
+    it.each([
+      ["API", "api", "flow.md"],
+      ["Step", "step", "flow.md"],
+      ["Collection", "collection", "db-relationship.md"],
+    ])("a ```%s fence is a SPEC_PARSE_ERROR naming the exact lowercase tag", (tag, lower, file) => {
+      const md = `${file === "flow.md" ? API : COLL}\n\`\`\`${tag}\nid: s\nname: c\n\`\`\`\n`;
+      const errors = file === "flow.md" ? parseFlow(md, file).errors : parseDb(md, file).errors;
+      const e = oneError(errors);
+      expect(e.evidence).toEqual([{ file, line: 9 + (file === "flow.md" ? 0 : -3) }]);
+      expect(e.message).toContain(`\`\`\`${tag}`);
+      expect(e.message).toContain(`use \`\`\`${lower}`);
+    });
+
+    it("flow.md with no api block is a SPEC_PARSE_ERROR", () => {
+      const e = oneError(parseFlow("# Flow\n\nprose only\n\n```yaml\nid: a\nmethod: POST\n```\n\n```step\nid: s\ntouchesData: false\n```\n", "flow.md").errors);
+      expect(e.message).toContain("no ```api blocks");
+      expect(e.evidence).toEqual([{ file: "flow.md", line: 1 }]);
+    });
+
+    it("db-relationship.md with no collection block is a SPEC_PARSE_ERROR", () => {
+      const e = oneError(parseDb("# DB\n\nprose only\n", "db-relationship.md").errors);
+      expect(e.message).toContain("no ```collection blocks");
+    });
   });
 });

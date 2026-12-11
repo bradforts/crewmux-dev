@@ -1,5 +1,5 @@
 import { type Document, isMap, isScalar, LineCounter, type Node, parseDocument, type YAMLMap } from "yaml";
-import { type Block, scanMarkdown } from "./blocks.js";
+import { type Block, type FenceError, scanMarkdown } from "./blocks.js";
 import { isFieldName, parseField } from "./type-lang.js";
 import type { ApiBlock, CollectionBlock, DbSpec, Field, Finding, FlowSpec, IndexDef, Op, SideEffect, StepBlock, SummaryRow } from "./types.js";
 
@@ -207,11 +207,23 @@ function parseCollection(block: Block): CollectionBlock {
   };
 }
 
-/** Parse every block of one language; each bad or duplicate block yields one SPEC_PARSE_ERROR and is dropped. */
-function unterminatedErrors(file: string, unterminated: { lang: string; line: number }[]): Finding[] {
-  return unterminated.map((u) => parseError(file, u.line, `unterminated \`\`\`${u.lang} block`));
+/**
+ * Errors that keep a file the parser did not understand from ever passing: fences it could not use, and
+ * (only when nothing else already blocks) a file with none of the blocks it must have.
+ */
+function structureErrors(file: string, fenceErrors: FenceError[], blocks: Block[], need: Block["lang"]): Finding[] {
+  const errors = fenceErrors.map((e) => {
+    const f = parseError(file, e.lines[0]!, e.message);
+    f.evidence = e.lines.map((line) => ({ file, line }));
+    return f;
+  });
+  if (errors.length === 0 && !blocks.some((b) => b.lang === need)) {
+    errors.push(parseError(file, 1, `no \`\`\`${need} blocks found — write each ${need} as a fenced \`\`\`${need} block (see guide("spec"))`));
+  }
+  return errors;
 }
 
+/** Parse every block of one language; each bad or duplicate block yields one SPEC_PARSE_ERROR and is dropped. */
 function parseAll<T>(blocks: Block[], file: string, parse: (b: Block) => T, idOf: (t: T) => string, errors: Finding[]): T[] {
   const seen = new Set<string>();
   const out: T[] = [];
@@ -259,8 +271,8 @@ function parseSummary(prose: { text: string; line: number }[]): SummaryRow[] | u
 }
 
 export function parseFlow(markdown: string, file: string): FlowSpec {
-  const { prose, blocks, unterminated } = scanMarkdown(markdown);
-  const errors: Finding[] = unterminatedErrors(file, unterminated);
+  const { prose, blocks, fenceErrors } = scanMarkdown(markdown);
+  const errors: Finding[] = structureErrors(file, fenceErrors, blocks, "api");
   const apis = parseAll(blocks.filter((b) => b.lang === "api"), file, parseApi, (a) => a.id, errors);
   const steps = parseAll(blocks.filter((b) => b.lang === "step"), file, parseStep, (s) => s.id, errors);
   const summary = parseSummary(prose);
@@ -269,7 +281,7 @@ export function parseFlow(markdown: string, file: string): FlowSpec {
 
 export function parseDb(markdown: string, file: string): DbSpec {
   const scanned = scanMarkdown(markdown);
-  const errors: Finding[] = unterminatedErrors(file, scanned.unterminated);
+  const errors: Finding[] = structureErrors(file, scanned.fenceErrors, scanned.blocks, "collection");
   const collections = parseAll(scanned.blocks.filter((b) => b.lang === "collection"), file, parseCollection, (c) => c.name, errors);
   return { file, collections, errors };
 }
