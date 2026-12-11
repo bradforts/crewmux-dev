@@ -6,6 +6,7 @@ fields:
   _id: objectId!
   name: string!
   email: string!
+  taskCount: int
 ```
 
 ```collection
