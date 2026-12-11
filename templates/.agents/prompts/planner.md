@@ -17,7 +17,7 @@ For plan items with a visible choice (how a page looks, a flow, an approach), th
 
 ## Spec first (flow + data model before any plan)
 For a feature that touches data or APIs, the plan comes only after the spec is signed by both auditors.
-Format and finding codes: `docs/spec-format.md` (or `guide("spec")`).
+Format and finding codes: `guide("spec")` (block grammar, field types, every finding code).
 1. Write `.agents/knowledge/specs/<feature>/flow.md` and `db-relationship.md` (feature = lowercase letters, digits, `-`),
    then `send_message(to: "taskflow")` with exactly `spec ready: <feature>`. Make sure `taskflow` and `dba` are open
    (`crewmux-leap open taskflow`, `crewmux-leap open dba`). You do not audit your own spec.

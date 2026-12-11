@@ -340,6 +340,29 @@ describe("harness MCP bridge", () => {
     await client.close();
   });
 
+  it('guide("spec") returns the whole spec format: block grammar, field types and every finding code', async () => {
+    const client = await connect(server.issueToken(identity("s_taskflow", "taskflow", "claude")));
+    const r = JSON.parse((await call(client, "guide", { topic: "spec" })).text);
+    const sections = r.sections as { doc: string; title: string; text: string }[];
+    expect(sections[0]!.doc).toBe("spec");
+    const titles = sections.filter((s) => s.doc === "spec").map((s) => s.title);
+    expect(titles).toContain("1. Block grammar");
+    expect(titles).toContain("SPEC_PARSE_ERROR (both, BLOCKER)");
+    expect(titles).toContain("MISSING_ID (database, BLOCKER)");
+    expect(sections.map((s) => s.text).join("\n")).toContain("`ref(<collection>)`");
+    const all = JSON.parse((await call(client, "guide")).text);
+    expect(all.topics).toContain("[spec] 1. Block grammar");
+    await client.close();
+  });
+
+  it("the role prompts point at guide(\"spec\"), not at a path inside the crewmux-leap install", () => {
+    for (const p of ["planner", "taskflow", "dba"]) {
+      const text = readFileSync(join(import.meta.dirname, "..", "templates", ".agents", "prompts", `${p}.md`), "utf8");
+      expect(text, p).toContain('guide("spec")');
+      expect(text, p).not.toContain("docs/spec-format.md");
+    }
+  });
+
   it("guide: finds the preview recipe and the checklist layout", async () => {
     const client = await connect(server.issueToken(identity("s_planner", "planner", "claude")));
     const pv = JSON.parse((await call(client, "guide", { topic: "preview" })).text);

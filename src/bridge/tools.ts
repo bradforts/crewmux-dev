@@ -8,7 +8,7 @@ import type { SessionRegistry } from "../core/session-registry.js";
 import { specStatus } from "../spec/status.js";
 import { addWaiver, assertFeature } from "../spec/store.js";
 import { writeArtifact } from "../workspace/artifacts.js";
-import { loadSections, searchSections } from "./guide.js";
+import { findSections, loadSections } from "./guide.js";
 
 /**
  * Who is calling. Derived ONLY from the bearer token the harness issued for this
@@ -454,7 +454,7 @@ export function createToolHandlers(deps: BridgeDeps, caller: CallerIdentity) {
       if (!input.topic.trim()) {
         return { topics: sections.map((s) => `[${s.doc}] ${s.title}`), hint: "call guide again with a topic to get the full steps" };
       }
-      const hits = searchSections(sections, input.topic);
+      const hits = findSections(sections, input.topic);
       if (!hits.length) return { found: 0, topics: sections.map((s) => `[${s.doc}] ${s.title}`) };
       return { found: hits.length, sections: hits.map((s) => ({ doc: s.doc, title: s.title, text: s.body })) };
     },

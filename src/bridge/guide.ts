@@ -8,7 +8,11 @@ import { fileURLToPath } from "node:url";
 export const GUIDE_FILES = {
   agent: fileURLToPath(new URL("../../docs/agent-guide.md", import.meta.url)), // English, for AI
   user: fileURLToPath(new URL("../../docs/usage.md", import.meta.url)), // Thai, the human manual
+  spec: fileURLToPath(new URL("../../docs/spec-format.md", import.meta.url)), // English, the spec block grammar and finding codes
 } as const;
+
+/** Topics that return a whole document, every section in order, ahead of the search hits: guide("spec") is the full grammar. */
+const WHOLE_DOC_TOPICS: Readonly<Record<string, keyof typeof GUIDE_FILES>> = { spec: "spec" };
 
 export interface Section {
   doc: keyof typeof GUIDE_FILES;
@@ -52,6 +56,15 @@ export function searchSections(sections: Section[], topic: string, limit = 3): S
     .sort((a, b) => b.score - a.score)
     .slice(0, limit)
     .map((x) => x.s);
+}
+
+/** Sections for a guide topic: the whole document for a WHOLE_DOC_TOPICS key, then the search hits. Pure. */
+export function findSections(sections: Section[], topic: string): Section[] {
+  const hits = searchSections(sections, topic);
+  const doc = Object.hasOwn(WHOLE_DOC_TOPICS, topic.trim().toLowerCase()) ? WHOLE_DOC_TOPICS[topic.trim().toLowerCase()] : undefined;
+  if (!doc) return hits;
+  const whole = sections.filter((s) => s.doc === doc);
+  return [...whole, ...hits.filter((h) => !whole.includes(h))];
 }
 
 export function loadSections(): Section[] {

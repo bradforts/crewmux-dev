@@ -425,6 +425,7 @@ proof tier on every claim (`runtime` only when you ran it and saw the output).
 
 A feature's spec is `.agents/knowledge/specs/<feature>/flow.md` and `db-relationship.md`. Feature names match `^[a-z0-9][a-z0-9-]{0,63}$`.
 The two auditors (taskflow, database) each issue a receipt; a receipt only counts while it is clean and matches the current bytes of both files.
+The block grammar, field types and every finding code: `guide("spec")` returns the whole spec format.
 
 - `spec_status {feature}` (any role): `clean`, `reasons` (why not), `findings` (with `waived`), `receipts`, `waivers`. Re-runs every check itself.
 - `spec_waive {feature, code, path, reason, answerQuote}` (lead role only): records the human's waiver of one open finding.
