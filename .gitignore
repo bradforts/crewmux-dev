@@ -3,3 +3,4 @@ dist/
 .crewmux/state/
 *.log
 .superpowers/
+docs/reference/old-crewmux-config/state/

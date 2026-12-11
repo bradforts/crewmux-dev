@@ -1,0 +1,4 @@
+id: agy
+kind: custom
+command: agy
+# agy has no system-prompt/MCP flags; harness env vars only (HARNESS_MCP_URL, HARNESS_MCP_TOKEN, ...)

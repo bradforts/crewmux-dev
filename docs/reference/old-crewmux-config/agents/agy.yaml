@@ -1,0 +1,5 @@
+id: agy
+kind: custom
+# agy has no MCP/system-prompt flags: the wrapper registers the harness MCP (this session URL + token)
+# in ~/.gemini/config/mcp_config.json, then starts agy with the role prompt as its first message (-i).
+command: agy-crewmux
