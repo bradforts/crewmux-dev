@@ -299,6 +299,38 @@ h1{font-size:2rem;font-weight:800;letter-spacing:-.025em;line-height:1.2;margin:
 #ansList .ans{background:color-mix(in srgb,var(--panel) 80%,transparent);border-radius:999px;padding:5px 14px;font-size:.8rem;box-shadow:inset 0 0 0 1px var(--line);text-decoration:none;backdrop-filter:blur(8px)}
 #ansList button.ans{text-decoration:none;transition:box-shadow .15s,color .15s}
 #ansList button.ans:hover{color:var(--ink);box-shadow:inset 0 0 0 1px var(--edge),var(--shadow)}
+/* checklist tree: one panel, topics are sections split by hairlines (not a stack of heavy cards); each
+   header carries its count and a small progress bar on the right */
+.tree{width:420px;gap:0;background:var(--panel);border-radius:20px;box-shadow:var(--shadow);padding:6px}
+.topic{background:none;box-shadow:none;border-radius:14px;padding:0;transition:background .15s}
+.topic:hover{box-shadow:none}
+.topic+.topic{margin-top:2px}
+.topic:not(:last-child)::after{content:"";display:block;height:1px;background:var(--line);margin:0 14px}
+.topic.complete{opacity:1}
+.topic-head{align-items:center;padding:12px 14px;border-radius:14px;gap:12px;font-size:.92rem}
+.topic-head:hover{background:var(--todobg)}
+.topic-head .tt{align-items:center;gap:10px;flex:1;min-width:0}
+.topic-head .chev{font-size:1rem;width:18px;height:18px;line-height:18px;border-radius:6px;color:var(--muted)}
+.topic-count{order:2;font-size:.78rem;font-weight:600;color:var(--muted);min-width:4.5em;text-align:right}
+.topic-head .bar{display:block;order:1;flex:none;width:54px;height:4px;margin:0;border-radius:999px;background:var(--todobg)}
+.topic-head .bar i{height:4px}
+.topic.complete .topic-count{color:var(--done)}
+.topic.complete .topic-head .tt>span:last-child{color:var(--muted)}
+.topic.none .topic-head{cursor:default}
+.topic.none .topic-head .tt,.topic.none .topic-count{color:var(--muted);font-weight:500}
+.topic.none .topic-head .bar,.topic.none .chev{visibility:hidden}
+.subs{margin:0 0 8px;padding:0 6px}
+.item{padding:8px 10px 8px 12px;border-radius:12px;gap:12px;font-size:.9rem;align-items:center;line-height:1.45}
+.item:hover{background:var(--todobg)}
+.item.sel{background:var(--activebg);box-shadow:none}
+.item.sel>span:nth-child(2){color:var(--active);font-weight:600}
+.item.done>span:nth-child(2){color:var(--muted)}
+.item.blocked>span:nth-child(2){color:var(--blocked);font-weight:600}
+.g{width:18px;height:18px;margin-top:0;border-width:1.5px;font-size:10px;border-color:color-mix(in srgb,var(--todo) 60%,transparent)}
+.g[data-s="done"]{background:color-mix(in srgb,var(--done) 14%,var(--panel));border-color:transparent;color:var(--done)}
+.g[data-s="blocked"]{background:color-mix(in srgb,var(--blocked) 14%,var(--panel));border-color:transparent;color:var(--blocked)}
+.g[data-s="active"]{border-color:var(--active);background:conic-gradient(var(--active) 0 50%,transparent 50% 100%)}
+.wait{font-size:.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--waitbg);color:var(--wait)}
 ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--muted) 35%,transparent);border-radius:999px;border:2px solid var(--bg)}
 @media (max-width:900px){
   .checklist{flex-direction:column}
@@ -515,7 +547,7 @@ function renderTree() {
       h("span", { class: "tt" }, h("span", { class: "chev", text: "›" }), h("span", { text: col.title })),
       h("span", { class: "topic-count" }, !open && blocked ? h("span", { class: "blocked", text: `✕ ${blocked}` }) : null, `${done}/${total}` + (total ? ` · ${Math.round((done / total) * 100)}%` : "")));
     head.addEventListener("click", () => { folded.has(col.id) ? folded.delete(col.id) : folded.add(col.id); render(); });
-    const bar = h("div", { class: "bar" }, h("i", { style: { width: `${total ? (done / total) * 100 : 0}%` } }));
+    head.append(h("span", { class: "bar", "aria-hidden": "true" }, h("i", { style: { width: `${total ? (done / total) * 100 : 0}%` } })));
     const subs = h("div", { class: "subs" }, ...col.cards.map((c) => {
       const el = h("button", { class: `item ${c.status}` + (selected === c.id ? " sel" : ""), type: "button", "data-id": c.id, "aria-label": `${c.title} — ${statusOf(c.status).label}` },
         icon(c.status), h("span", { text: c.title }), waiting.has(normalizeItem(c.title)) ? waitMark(normalizeItem(c.title)) : null);
@@ -523,7 +555,7 @@ function renderTree() {
       return el;
     }));
     subs.hidden = !open;
-    return h("div", { class: "topic" + (complete ? " complete" : "") }, head, bar, subs);
+    return h("div", { class: "topic" + (complete ? " complete" : "") + (total ? "" : " none") }, head, subs);
   });
   $("tree").replaceChildren(...topics);
 }
