@@ -71,6 +71,8 @@ describe("spec store", () => {
     const st = specStatus(agents, "feat");
     expect(st.clean).toBe(false);
     expect(st.reasons).toContain("taskflow receipt is for an older db-relationship.md");
+    expect(st.reasons).not.toContain("database receipt is for an older db-relationship.md");
+    expect(st.reasons).toHaveLength(1);
   });
 
   it("missing receipt is reported", () => {
@@ -120,5 +122,38 @@ describe("spec store", () => {
     expect(md.split("\n")[0]).toBe('- 2026-12-11 · MISSING_ID · collection:users._id · reason: legacy · user said: "fine" · flow abcdef12 db 12345678');
     expect(md.trim().split("\n")).toHaveLength(2);
     expect(readWaivers(agents, "feat")).toHaveLength(2);
+  });
+
+  it("decisions line collapses newlines in reason and quote", () => {
+    addWaiver(agents, "feat", { code: "MISSING_ID", path: "p", flowSha256: "a", dbSha256: "b", reason: "l1\nl2", answerQuote: "q1\r\nq2" });
+    const md = readFileSync(join(agents, "knowledge/decisions/feat-waivers.md"), "utf8");
+    expect(md.trim().split("\n")).toHaveLength(1);
+    expect(md).toContain('reason: l1 l2 · user said: "q1 q2"');
+  });
+
+  it.each(["{not json", '{"a":1}'])("corrupt waiver file (%s): addWaiver throws and keeps the file, specStatus reports it", (content) => {
+    install("clean");
+    receipt("taskflow");
+    receipt("database");
+    const wp = join(agents, "state/spec-waivers/feat.json");
+    mkdirSync(join(agents, "state/spec-waivers"), { recursive: true });
+    writeFileSync(wp, content);
+    expect(readWaivers(agents, "feat")).toEqual([]);
+    expect(() => addWaiver(agents, "feat", { code: "MISSING_ID", path: "p", flowSha256: "a", dbSha256: "b", reason: "r", answerQuote: "q" })).toThrow(/feat\.json is corrupt/);
+    expect(readFileSync(wp, "utf8")).toBe(content);
+    const st = specStatus(agents, "feat");
+    expect(st.clean).toBe(false);
+    expect(st.reasons).toContain("spec-waivers/feat.json is corrupt");
+  });
+
+  it("corrupt receipt is reported as corrupt, not missing", () => {
+    install("clean");
+    receipt("taskflow");
+    receipt("database");
+    writeFileSync(join(agents, "state/spec-receipts/feat.database.json"), "[]");
+    const st = specStatus(agents, "feat");
+    expect(st.reasons).toContain("database receipt is corrupt");
+    expect(st.reasons).not.toContain("no database receipt");
+    expect(st.clean).toBe(false);
   });
 });

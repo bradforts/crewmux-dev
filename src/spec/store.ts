@@ -71,14 +71,22 @@ function writeJsonAtomic(path: string, value: unknown): void {
   renameSync(tmp, path);
 }
 
-function readJson<T>(path: string): T | undefined {
-  if (!existsSync(path)) return undefined;
+type Read<T> = { kind: "absent" } | { kind: "corrupt" } | { kind: "ok"; value: T };
+
+function readJson<T>(path: string, valid: (v: unknown) => boolean): Read<T> {
+  if (!existsSync(path)) return { kind: "absent" };
   try {
-    return JSON.parse(readFileSync(path, "utf8")) as T;
+    const v: unknown = JSON.parse(readFileSync(path, "utf8"));
+    return valid(v) ? { kind: "ok", value: v as T } : { kind: "corrupt" };
   } catch {
-    return undefined;
+    return { kind: "corrupt" };
   }
 }
+
+const isReceipt = (v: unknown): boolean => {
+  const r = v as Record<string, unknown> | null;
+  return typeof r === "object" && r !== null && typeof r.flowSha256 === "string" && typeof r.dbSha256 === "string" && (r.verdict === "clean" || r.verdict === "blocked");
+};
 
 const receiptPath = (agentsDir: string, feature: string, auditor: Auditor): string => join(agentsDir, "state", "spec-receipts", `${feature}.${auditor}.json`);
 
@@ -89,9 +97,20 @@ export function writeReceipt(agentsDir: string, r: Omit<Receipt, "id" | "issuedA
   return receipt;
 }
 
+/** True when a receipt file exists but is unreadable or malformed. */
+export function receiptCorrupt(agentsDir: string, feature: string, auditor: Auditor): boolean {
+  assertFeature(feature);
+  return readJson<Receipt>(receiptPath(agentsDir, feature, auditor), isReceipt).kind === "corrupt";
+}
+
+/**
+ * A corrupt receipt reads as absent. That is safe: a receipt can only help make a spec clean, so losing one
+ * can only block (the auditor re-issues it); it never grants clean.
+ */
 export function readReceipt(agentsDir: string, feature: string, auditor: Auditor): Receipt | undefined {
   assertFeature(feature);
-  return readJson<Receipt>(receiptPath(agentsDir, feature, auditor));
+  const r = readJson<Receipt>(receiptPath(agentsDir, feature, auditor), isReceipt);
+  return r.kind === "ok" ? r.value : undefined;
 }
 
 export interface Waiver {
@@ -107,21 +126,31 @@ export interface Waiver {
 
 const waiverPath = (agentsDir: string, feature: string): string => join(agentsDir, "state", "spec-waivers", `${feature}.json`);
 
+/** True when the waiver file exists but is unreadable or not a JSON array. */
+export function waiversCorrupt(agentsDir: string, feature: string): boolean {
+  assertFeature(feature);
+  return readJson<Waiver[]>(waiverPath(agentsDir, feature), Array.isArray).kind === "corrupt";
+}
+
+/** Corrupt reads as no waivers (blocks more, never less); addWaiver refuses to overwrite a corrupt file. */
 export function readWaivers(agentsDir: string, feature: string): Waiver[] {
   assertFeature(feature);
-  return readJson<Waiver[]>(waiverPath(agentsDir, feature)) ?? [];
+  const r = readJson<Waiver[]>(waiverPath(agentsDir, feature), Array.isArray);
+  return r.kind === "ok" ? r.value : [];
 }
 
 export function addWaiver(agentsDir: string, feature: string, w: Omit<Waiver, "by" | "at">, now: () => number = Date.now): Waiver {
   assertFeature(feature);
+  if (waiversCorrupt(agentsDir, feature)) throw new Error(`${waiverPath(agentsDir, feature)} is corrupt; fix or remove it before adding waivers`);
   const waiver: Waiver = { ...w, by: "user", at: now() };
   writeJsonAtomic(waiverPath(agentsDir, feature), [...readWaivers(agentsDir, feature), waiver]);
   const md = join(agentsDir, "knowledge", "decisions", `${feature}-waivers.md`);
   mkdirSync(dirname(md), { recursive: true });
   const date = new Date(waiver.at).toISOString().slice(0, 10);
+  const oneLine = (t: string): string => t.replace(/\r\n|\r|\n/g, " ");
   appendFileSync(
     md,
-    `- ${date} · ${w.code} · ${w.path} · reason: ${w.reason} · user said: "${w.answerQuote}" · flow ${w.flowSha256.slice(0, 8)} db ${w.dbSha256.slice(0, 8)}\n`,
+    `- ${date} · ${w.code} · ${w.path} · reason: ${oneLine(w.reason)} · user said: "${oneLine(w.answerQuote)}" · flow ${w.flowSha256.slice(0, 8)} db ${w.dbSha256.slice(0, 8)}\n`,
   );
   return waiver;
 }
