@@ -18,10 +18,27 @@ export function specPaths(agentsDir: string, feature: string): { flow: string; d
   return { flow: join(dir, FLOW_FILE), db: join(dir, DB_FILE), dir };
 }
 
-/** sha256 of the file with CRLF normalised to LF; undefined when the file is missing. */
-export function fileHash(path: string): string | undefined {
+/** The bytes with every CR LF pair turned into LF (no decoding, so invalid UTF-8 still changes the hash). */
+function crlfToLf(buf: Buffer): Buffer {
+  const out = Buffer.allocUnsafe(buf.length);
+  let n = 0;
+  for (let i = 0; i < buf.length; i++) {
+    if (buf[i] === 0x0d && buf[i + 1] === 0x0a) continue;
+    out[n++] = buf[i]!;
+  }
+  return out.subarray(0, n);
+}
+
+/** One read of a spec file: its hash and the text that is parsed come from the same bytes. */
+function readSpecFile(path: string): { sha256: string; text: string } | undefined {
   if (!existsSync(path)) return undefined;
-  return createHash("sha256").update(readFileSync(path, "utf8").replace(/\r\n/g, "\n")).digest("hex");
+  const bytes = readFileSync(path);
+  return { sha256: createHash("sha256").update(crlfToLf(bytes)).digest("hex"), text: bytes.toString("utf8") };
+}
+
+/** sha256 of the file bytes with CRLF normalised to LF; undefined when the file is missing. */
+export function fileHash(path: string): string | undefined {
+  return readSpecFile(path)?.sha256;
 }
 
 export interface LoadedSpec {
@@ -43,12 +60,11 @@ const missing = (file: string): Finding => ({
 
 export function loadSpec(agentsDir: string, feature: string): LoadedSpec {
   const p = specPaths(agentsDir, feature);
-  const flowSha256 = fileHash(p.flow);
-  const dbSha256 = fileHash(p.db);
-  const flow: FlowSpec =
-    flowSha256 === undefined ? { file: FLOW_FILE, apis: [], steps: [], errors: [missing(FLOW_FILE)] } : parseFlow(readFileSync(p.flow, "utf8"), FLOW_FILE);
-  const db: DbSpec = dbSha256 === undefined ? { file: DB_FILE, collections: [], errors: [missing(DB_FILE)] } : parseDb(readFileSync(p.db, "utf8"), DB_FILE);
-  return { flow, db, flowSha256, dbSha256 };
+  const flowFile = readSpecFile(p.flow);
+  const dbFile = readSpecFile(p.db);
+  const flow: FlowSpec = flowFile ? parseFlow(flowFile.text, FLOW_FILE) : { file: FLOW_FILE, apis: [], steps: [], errors: [missing(FLOW_FILE)] };
+  const db: DbSpec = dbFile ? parseDb(dbFile.text, DB_FILE) : { file: DB_FILE, collections: [], errors: [missing(DB_FILE)] };
+  return { flow, db, flowSha256: flowFile?.sha256, dbSha256: dbFile?.sha256 };
 }
 
 export type Auditor = "taskflow" | "database";
@@ -126,16 +142,22 @@ export interface Waiver {
 
 const waiverPath = (agentsDir: string, feature: string): string => join(agentsDir, "state", "spec-waivers", `${feature}.json`);
 
-/** True when the waiver file exists but is unreadable or not a JSON array. */
+const isWaiver = (v: unknown): boolean => {
+  const w = v as Record<string, unknown> | null;
+  return typeof w === "object" && w !== null && !Array.isArray(w) && ["code", "path", "flowSha256", "dbSha256"].every((k) => typeof w[k] === "string");
+};
+const isWaiverList = (v: unknown): boolean => Array.isArray(v) && v.every(isWaiver);
+
+/** True when the waiver file exists but is unreadable, not a JSON array, or has an element that is not a waiver. */
 export function waiversCorrupt(agentsDir: string, feature: string): boolean {
   assertFeature(feature);
-  return readJson<Waiver[]>(waiverPath(agentsDir, feature), Array.isArray).kind === "corrupt";
+  return readJson<Waiver[]>(waiverPath(agentsDir, feature), isWaiverList).kind === "corrupt";
 }
 
 /** Corrupt reads as no waivers (blocks more, never less); addWaiver refuses to overwrite a corrupt file. */
 export function readWaivers(agentsDir: string, feature: string): Waiver[] {
   assertFeature(feature);
-  const r = readJson<Waiver[]>(waiverPath(agentsDir, feature), Array.isArray);
+  const r = readJson<Waiver[]>(waiverPath(agentsDir, feature), isWaiverList);
   return r.kind === "ok" ? r.value : [];
 }
 

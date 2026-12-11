@@ -36,6 +36,16 @@ describe("spec store", () => {
     expect(fileHash(join(agents, "none.md"))).toBeUndefined();
   });
 
+  it("hash is over bytes: files differing only in invalid UTF-8 bytes hash differently", () => {
+    const a = join(agents, "a.md");
+    const b = join(agents, "b.md");
+    writeFileSync(a, Buffer.from([0x61, 0xff, 0x0d, 0x0a]));
+    writeFileSync(b, Buffer.from([0x61, 0xfe, 0x0d, 0x0a]));
+    expect(fileHash(a)).not.toBe(fileHash(b));
+    writeFileSync(b, Buffer.from([0x61, 0xff, 0x0a]));
+    expect(fileHash(a)).toBe(fileHash(b));
+  });
+
   it("rejects bad feature names", () => {
     expect(() => assertFeature("../x")).toThrow(/invalid feature name/);
     expect(() => assertFeature("Ok")).toThrow(/invalid feature name/);
@@ -147,7 +157,7 @@ describe("spec store", () => {
     expect(md).toContain('reason: l1 l2 · user said: "q1 q2"');
   });
 
-  it.each(["{not json", '{"a":1}'])("corrupt waiver file (%s): addWaiver throws and keeps the file, specStatus reports it", (content) => {
+  it.each(["{not json", '{"a":1}', "[null]", "[{}]", '[{"code":"MISSING_ID","path":"p","flowSha256":"a","dbSha256":1}]'])("corrupt waiver file (%s): addWaiver throws and keeps the file, specStatus reports it", (content) => {
     install("clean");
     receipt("taskflow");
     receipt("database");
