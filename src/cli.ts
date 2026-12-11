@@ -151,7 +151,7 @@ async function exportBoard(raw: string[]): Promise<void> {
     board = (await sendControl(cfg.dir, { action: "board-data", name })) as Board;
   } else {
     if (!BoardName.safeParse(name).success) throw new Error(`"${name}" is not a board name (lowercase letters, digits and "-")`);
-    const boards = new ProjectBoards({ root: cfg.root, agentDir: cfg.dir, ...(cfg.project.boards.plan ? { planPath: cfg.project.boards.plan } : {}) });
+    const boards = new ProjectBoards({ root: cfg.root, agentDir: cfg.dir, leadRole: cfg.project.spec.leadRole, ...(cfg.project.boards.plan ? { planPath: cfg.project.boards.plan } : {}) });
     board = boards.get(name);
   }
   if (!board) throw new Error(`no board named "${name}" — agents write boards with update_board; "plan" needs plan.md`);

@@ -15,8 +15,11 @@ export interface SpecStatus {
 
 const AUDITORS: Auditor[] = ["taskflow", "database"];
 
-/** Re-runs every check itself; receipts only count when they are clean and match the current file hashes. */
-export function specStatus(agentsDir: string, feature: string): SpecStatus {
+/**
+ * Re-runs every check itself; receipts only count when they are clean and match the current file hashes, and when two
+ * different roles signed them, neither of them the lead (`leadRole`, passed in by the caller that read the config).
+ */
+export function specStatus(agentsDir: string, feature: string, opts: { leadRole?: string } = {}): SpecStatus {
   const spec = loadSpec(agentsDir, feature);
   const waivers = readWaivers(agentsDir, feature);
   const findings = applyWaivers(runChecks(spec.flow, spec.db, "all"), waivers, spec);
@@ -37,6 +40,10 @@ export function specStatus(agentsDir: string, feature: string): SpecStatus {
     if (r.verdict !== "clean") reasons.push(`${a} receipt verdict is ${r.verdict}`);
     if (r.flowSha256 !== spec.flowSha256) reasons.push(`${a} receipt is for an older flow.md`);
     if (r.dbSha256 !== spec.dbSha256) reasons.push(`${a} receipt is for an older db-relationship.md`);
+    if (opts.leadRole !== undefined && r.role === opts.leadRole) reasons.push(`${a} receipt was signed by the lead role "${r.role}"`);
+  }
+  if (receipts.taskflow && receipts.database && receipts.taskflow.role === receipts.database.role) {
+    reasons.push(`taskflow and database receipts were both signed by role "${receipts.taskflow.role}" — the two auditors must be different roles`);
   }
   return { feature, clean: reasons.length === 0, reasons, flowSha256: spec.flowSha256, dbSha256: spec.dbSha256, findings, receipts, waivers };
 }

@@ -292,6 +292,17 @@ describe("plan board spec-gate banner", () => {
     expect(b.banner?.text).toBe("spec not signed: PLAN.md was written for a different spec version");
   });
 
+  it("with leadRole set, a receipt signed by the lead role shows the banner", () => {
+    const { root, agents } = setup();
+    const s = specStatus(agents, "feat");
+    writeReceipt(agents, { feature: "feat", auditor: "taskflow", role: "planner", flowSha256: s.flowSha256!, dbSha256: s.dbSha256!, findings: [], verdict: "clean" });
+    writeReceipt(agents, { feature: "feat", auditor: "database", role: "database", flowSha256: s.flowSha256!, dbSha256: s.dbSha256!, findings: [], verdict: "clean" });
+    writeSignedPlan(agents);
+    expect(new ProjectBoards({ root, agentDir: agents }).get("plan")!.banner).toBeUndefined();
+    const b = new ProjectBoards({ root, agentDir: agents, leadRole: "planner" }).get("plan")!;
+    expect(b.banner?.text).toBe('spec not signed: taskflow receipt was signed by the lead role "planner"');
+  });
+
   it("the plan_add plan wins over an authored plan board, in get and list", () => {
     const { root, agents } = setup();
     sign(agents);

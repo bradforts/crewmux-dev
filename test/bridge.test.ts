@@ -892,6 +892,20 @@ describe("lead spec tools", () => {
     expect(text).toContain(`> Active waivers: ${f.code} ${f.path}\n`);
   });
 
+  it("spec_status and plan_add: a receipt signed by the lead role does not count", async () => {
+    install("clean");
+    const s = specStatus(agentDir, "feat");
+    writeReceipt(agentDir, { feature: "feat", auditor: "taskflow", role: "taskflow", flowSha256: s.flowSha256!, dbSha256: s.dbSha256!, findings: [], verdict: "clean" });
+    writeReceipt(agentDir, { feature: "feat", auditor: "database", role: "planner", flowSha256: s.flowSha256!, dbSha256: s.dbSha256!, findings: [], verdict: "clean" });
+    const status = JSON.parse((await call(await coder(), "spec_status", { feature: "feat" })).text);
+    expect(status.clean).toBe(false);
+    expect(status.reasons).toContain('database receipt was signed by the lead role "planner"');
+    const plan = await call(await lead(), "plan_add", PLAN_ARGS);
+    expect(plan.isError).toBe(true);
+    expect(plan.text).toContain('signed by the lead role "planner"');
+    expect(existsSync(join(agentDir, "plans"))).toBe(false);
+  });
+
   it("spec_waive refuses a SPEC_PARSE_ERROR: an unparseable spec cannot be waived", async () => {
     install("spec-parse-error");
     const f = specStatus(agentDir, "feat").findings.find((x) => x.code === "SPEC_PARSE_ERROR")!;

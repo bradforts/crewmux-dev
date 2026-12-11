@@ -242,6 +242,9 @@ A receipt is `{ feature, role, flowSha256, dbSha256, findings, verdict: clean|bl
 file bytes with line endings normalised to `\n`. `clean` = no BLOCKER and no MAJOR apart from waived findings.
 A receipt only counts while both hashes equal the files now. `spec_status` does not trust a receipt: it re-runs all
 checks itself.
+The lead never audits its own spec: `roles.yaml` may not give the lead role (`spec.leadRole`) the `taskflow` or
+`database` server, nor give one role both, and `spec_status` does not count a receipt signed by the lead role or two
+receipts signed by the same role.
 
 ### Tools
 

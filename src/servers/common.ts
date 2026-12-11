@@ -33,7 +33,7 @@ export function assertAllowedRole(agentsDir: string, role: string, server: Audit
   if (!existsSync(file)) throw new Error(`${file} not found`);
   const parsed = RolesConfig.safeParse(parse(readFileSync(file, "utf8")) ?? {});
   if (!parsed.success) throw new Error(`${file}: ${parsed.error.message}`);
-  if (!parsed.data.roles[role]?.mcp.includes(server)) throw new Error(`role "${role}" is not allowed to use the ${server} server (add "mcp: [${server}]" in roles.yaml)`);
+  if (!parsed.data.roles[role]?.mcp.includes(server)) throw new Error(`role "${role}" is not allowed to use the ${server} server`);
 }
 
 export const FeatureInput = { feature: z.string() };

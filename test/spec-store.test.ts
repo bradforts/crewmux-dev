@@ -101,6 +101,28 @@ describe("spec store", () => {
     expect(st.findings.filter((f) => f.code === "SPEC_PARSE_ERROR" && !f.waived).length).toBeGreaterThanOrEqual(2);
   });
 
+  it("both receipts signed by the same role -> not clean, the reason names the role", () => {
+    install("clean");
+    const s = loadSpec(agents, "feat");
+    for (const auditor of ["taskflow", "database"] as const) {
+      writeReceipt(agents, { feature: "feat", auditor, role: "auditor", flowSha256: s.flowSha256!, dbSha256: s.dbSha256!, findings: [], verdict: "clean" });
+    }
+    const st = specStatus(agents, "feat");
+    expect(st.clean).toBe(false);
+    expect(st.reasons).toEqual(['taskflow and database receipts were both signed by role "auditor" — the two auditors must be different roles']);
+  });
+
+  it("a receipt signed by the lead role -> not clean, the reason names it", () => {
+    install("clean");
+    const s = loadSpec(agents, "feat");
+    writeReceipt(agents, { feature: "feat", auditor: "taskflow", role: "planner", flowSha256: s.flowSha256!, dbSha256: s.dbSha256!, findings: [], verdict: "clean" });
+    receipt("database");
+    expect(specStatus(agents, "feat").clean).toBe(true); // no lead given: only the same-role rule applies
+    const st = specStatus(agents, "feat", { leadRole: "planner" });
+    expect(st.clean).toBe(false);
+    expect(st.reasons).toEqual(['taskflow receipt was signed by the lead role "planner"']);
+  });
+
   it("missing receipt is reported", () => {
     install("clean");
     receipt("database");

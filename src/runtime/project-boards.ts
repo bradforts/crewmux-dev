@@ -19,6 +19,7 @@ export interface ProjectBoardsOptions {
   root: string; // project root (parent of .agents)
   agentDir: string;
   planPath?: string; // config.yaml → boards.plan (already checked to be relative, no "..")
+  leadRole?: string; // config.yaml → spec.leadRole: a receipt this role signed does not count
   team?: () => Board; // absent = no running harness (offline export)
   now?: () => number;
   warn?: (what: string, err: unknown) => void;
@@ -154,7 +155,7 @@ export class ProjectBoards {
     const feature = PLAN_OF_FEATURE.exec(rel)?.[1];
     if (!feature) return board;
     if (!FEATURE_RE.test(feature)) return { ...board, banner: { text: "spec not signed: invalid feature name", status: "blocked" } };
-    const status = specStatus(this.opts.agentDir, feature);
+    const status = specStatus(this.opts.agentDir, feature, this.opts.leadRole === undefined ? {} : { leadRole: this.opts.leadRole });
     if (!status.clean) return { ...board, banner: { text: `spec not signed: ${status.reasons.join("; ")}`.slice(0, 500), status: "blocked" } };
     if (!header) return { ...board, banner: { text: "spec not signed: PLAN.md has no spec-gate header", status: "blocked" } };
     if (!headerMatches(header, status)) return { ...board, banner: { text: "spec not signed: PLAN.md was written for a different spec version", status: "blocked" } };

@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -170,6 +170,24 @@ describe("per-role mcp servers", () => {
       writeFileSync(join(root, ".agents", "agents", "other.yaml"), `id: other\nkind: ${kind}\ncommand: foo\n`);
       expect(() => loadConfig(root)).toThrow('roles.yaml: role "auditor": mcp servers are supported only for claude and codex agents');
     }
+  });
+
+  it.each(["taskflow", "database"])("the lead role may not hold the %s auditor server", (id) => {
+    expect(() => loadConfig(withMcp(`  planner: { agent: claude, mcp: [${id}] }\n  coder: { agent: codex }\n`))).toThrow(
+      `roles.yaml: role "planner" is the spec lead (config.yaml spec.leadRole) and may not use the ${id} auditor server`,
+    );
+  });
+
+  it("a configured spec.leadRole is the one checked", () => {
+    const root = withMcp(`  boss: { agent: claude, mcp: [taskflow] }\n${BASE}`);
+    writeFileSync(join(root, ".agents", "config.yaml"), `${readFileSync(join(root, ".agents", "config.yaml"), "utf8")}\nspec:\n  leadRole: boss\n`);
+    expect(() => loadConfig(root)).toThrow('role "boss" is the spec lead');
+  });
+
+  it("one role may not hold both auditor servers", () => {
+    expect(() => loadConfig(withMcp(`  auditor: { agent: claude, mcp: [taskflow, database] }\n${BASE}`))).toThrow(
+      'roles.yaml: role "auditor" lists both taskflow and database — the two auditors must be different roles',
+    );
   });
 
   it("defaults: mcp [] and spec.leadRole planner", () => {

@@ -91,6 +91,7 @@ export class Harness {
   constructor(private config: LoadedConfig, private readonly opts: HarnessOptions) {
     this.boards = new ProjectBoards({
       root: config.root, agentDir: config.dir, team: () => this.teamBoard(), warn: (what, err) => this.warn(what, err),
+      leadRole: config.project.spec.leadRole,
       ...(config.project.boards.plan ? { planPath: config.project.boards.plan } : {}),
     });
     this.feed = new MessageFeed({

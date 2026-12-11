@@ -173,6 +173,18 @@ describe("auditor servers", () => {
     expect(() => assertAllowedRole(agents, "nobody", "taskflow")).toThrow(/nobody/);
   });
 
+  it("the refusal does not tell the agent which mcp: line would grant access", () => {
+    writeFileSync(join(agents, "roles.yaml"), "roles:\n  other:\n    agent: claude\n");
+    let message = "";
+    try {
+      assertAllowedRole(agents, "other", "taskflow");
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toContain('role "other" is not allowed to use the taskflow server');
+    expect(message).not.toMatch(/mcp:|roles\.yaml/);
+  });
+
   it("full negotiation round ends with a recommended question", async () => {
     install("extra-payload-field");
     const tf = await connect(createTaskflowServer(env("tf")));

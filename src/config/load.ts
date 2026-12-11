@@ -75,6 +75,14 @@ export function loadConfig(start = process.cwd()): LoadedConfig {
     for (const id of binding.mcp) {
       if (!(BUILTIN_MCP as readonly string[]).includes(id) && !mcpServers.has(id)) throw new Error(`roles.yaml: role "${role}" → unknown mcp server "${id}"`);
     }
+    // Separation of powers: the lead never audits its own spec, and the two auditors are different roles.
+    const auditors = binding.mcp.filter((id) => (BUILTIN_MCP as readonly string[]).includes(id));
+    if (role === project.spec.leadRole && auditors.length) {
+      throw new Error(`roles.yaml: role "${role}" is the spec lead (config.yaml spec.leadRole) and may not use the ${auditors[0]} auditor server`);
+    }
+    if (BUILTIN_MCP.every((id) => auditors.includes(id))) {
+      throw new Error(`roles.yaml: role "${role}" lists both ${BUILTIN_MCP.join(" and ")} — the two auditors must be different roles`);
+    }
     const kind = agents.get(binding.agent)!.kind;
     if (binding.mcp.length && kind !== "claude" && kind !== "codex") {
       throw new Error(`roles.yaml: role "${role}": mcp servers are supported only for claude and codex agents`);

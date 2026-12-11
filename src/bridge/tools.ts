@@ -321,6 +321,9 @@ export function createToolHandlers(deps: BridgeDeps, caller: CallerIdentity) {
     return note ? `${size} · ${note}` : size;
   };
 
+  /** A receipt the lead signed never counts towards clean. */
+  const leadOpts = deps.leadRole === undefined ? {} : { leadRole: deps.leadRole };
+
   const requireLead = (): void => {
     if (!deps.leadRole) throw new ToolError("no lead role is configured in this harness");
     if (caller.role !== deps.leadRole) throw new ToolError(`only the lead role (${deps.leadRole}) may do this`);
@@ -460,13 +463,13 @@ export function createToolHandlers(deps: BridgeDeps, caller: CallerIdentity) {
     },
 
     spec_status(input: Inputs["spec_status"]) {
-      return specGuard(() => specStatus(deps.agentDir, input.feature));
+      return specGuard(() => specStatus(deps.agentDir, input.feature, leadOpts));
     },
 
     spec_waive(input: Inputs["spec_waive"]) {
       requireLead();
       return specGuard(() => {
-        const status = specStatus(deps.agentDir, input.feature);
+        const status = specStatus(deps.agentDir, input.feature, leadOpts);
         const finding = status.findings.find((f) => f.code === input.code && f.path === input.path);
         if (!finding) throw new ToolError(`no finding ${input.code} at ${input.path} in ${input.feature} (see spec_status)`);
         if (finding.waived) throw new ToolError(`${input.code} at ${input.path} is already waived`);
@@ -483,7 +486,7 @@ export function createToolHandlers(deps: BridgeDeps, caller: CallerIdentity) {
       requireLead();
       return specGuard(() => {
         assertFeature(input.feature);
-        const status = specStatus(deps.agentDir, input.feature);
+        const status = specStatus(deps.agentDir, input.feature, leadOpts);
         const { taskflow, database } = status.receipts;
         if (!status.clean || !taskflow || !database) throw new ToolError(`spec not signed: ${status.reasons.join("; ")}`);
         const waived = status.findings.filter((f) => f.waived);
