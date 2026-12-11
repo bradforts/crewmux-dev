@@ -114,6 +114,7 @@ export function formatAnswer(p: ProposalView, a: ProposalAnswer): string {
     case "approve": lines.push(`${head}approved`); break;
     case "changes": lines.push(`${head}changes requested:`); break;
     case "redo": lines.push(`${head}none of these — make new options:`, flat(a.note)); break;
+    case "cancel": lines.push(`${head}cancelled — do not build it or propose it again; delete its option branches and leave committed code as it is`); break;
   }
   if (a.kind !== "redo" && note) lines.push(note);
   pins.forEach((pin, i) => lines.push(`  ${i + 1}. ${flat(pin.path)} · ${flat(pin.tag)} "${flat(pin.text)}" (${flat(pin.selector)}): "${flat(pin.note)}"`));
@@ -153,7 +154,8 @@ export class ProposalBook implements ProposalAccess {
       const answered = events.some((e) => e.type === "message" && e.envelope.from === USER && e.envelope.type === "answer" && e.envelope.replyTo === id);
       throw answered ? new ProposalError(409, "this proposal was already answered") : new ProposalError(404, "no such open proposal");
     }
-    if (!this.deps.running(p.from)) throw new ProposalError(409, `the ${p.from} is not running — open it, then answer`);
+    // Cancelling only closes the proposal, so it works while the asker is closed too.
+    if (answer.kind !== "cancel" && !this.deps.running(p.from)) throw new ProposalError(409, `the ${p.from} is not running — open it, then answer`);
     const single = p.options.length === 1;
     if ((answer.kind === "pick" || answer.kind === "pick-with-changes")) {
       if (single) throw new ProposalError(400, "this proposal has one design to review — approve it or ask for changes");

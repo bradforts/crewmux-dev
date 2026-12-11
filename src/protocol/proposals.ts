@@ -46,6 +46,8 @@ export const ProposalAnswer = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("approve") }),
   z.object({ kind: z.literal("changes"), note: z.string().optional(), pins: Pins }),
   z.object({ kind: z.literal("redo"), note: z.string().min(1) }),
+  /** The human drops the proposal: nothing to build, nothing to propose again (committed code is left alone). */
+  z.object({ kind: z.literal("cancel") }),
 ]);
 export type ProposalAnswer = z.infer<typeof ProposalAnswer>;
 

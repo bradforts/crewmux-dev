@@ -44,5 +44,9 @@ before you finish it. Do not build one version and call it done.
      replaces the old proposal);
    - when you send a revised version (after a pick, changes or redo), pass `changes`: one line per pin/note
      saying what you did (up to 5 lines, 200 characters each); the human sees it as "what changed";
-   - approved: the item is done. Delete the leftovers: `git branch -D option/<item-slug>/<id>` for each option.
+   - approved: the item is done. Delete the leftovers: `git branch -D option/<item-slug>/<id>` for each option;
+   - cancelled: the human dropped this proposal. Do not build it or propose it again; delete the option
+     branches (as above) and leave code that is already committed as it is (undoing it is a separate request).
+   If the work behind an open proposal is abandoned or rolled back, tell the human to cancel that proposal on
+   the progress page ("ยกเลิกข้อเสนอนี้"), so it does not stay open.
 An item marked `(ไม่ต้องถาม)` or `(no options)` is never proposed: just build it.

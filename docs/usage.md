@@ -224,10 +224,11 @@ For a plan item marked `(ให้เลือก)` / `(options)`, the coder bui
 
 - Each option is a box with its title, pros and cons and a live preview of the change next to the "before" (a picker proxy in front of your preview program; with no preview configured the box lists the changed files).
 - **Pick** one (optionally with a note), **approve** a single finished option, ask for **changes**, or choose **none of these** (a note is required; the coder makes new options).
+- **Cancel** (ยกเลิกข้อเสนอนี้, two clicks) drops a proposal that no longer matters, e.g. the work was rolled back: the box goes away, the coder is told to build and propose nothing more for it and to delete its option branches, and committed code is left alone. It works while the coder is closed.
 - **Point at things**: turn on pointing, click an element in the "After" frame and write what should change there; the pins (page, element, selector, your note) go to the coder with your answer.
 - **Rounds**: when the coder re-proposes the same item, the section shows "round N" (รอบที่ N), what you asked for last time, and a "what changed" list (ที่แก้ไป) with one line per pin or note the coder addressed.
 - **Hide an option** (ไม่เอาแบบนี้) to dismiss a box you have ruled out; it is remembered per browser, the last box cannot be hidden, and "show hidden options" brings them back. A new round shows all boxes again.
-- **Answered lines**: the last 5 answered proposals from the past 24 hours stay above the board as one line each; click a line to look at the chosen version again, read-only (needs a configured preview).
+- **Answered lines**: the last 5 answered proposals from the past 24 hours fold into one "ตอบไปแล้ว N เรื่อง" toggle above the board; click a line to look at the chosen version again, read-only (needs a configured preview).
 - **Numbered pins**: while pointing, each pin is drawn as a numbered badge on the page in the "After" frame; hover a pin's row in the list to flash its element.
 - Your answer is typed into the coder's terminal. If that role is not running, open it first, then answer. A proposal waits across a harness restart, and answering twice (two tabs) delivers only the first.
 

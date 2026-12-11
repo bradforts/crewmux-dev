@@ -24,7 +24,9 @@ escalation are appended below in a `<rules>` block.
      what a plan item's card already says.
    - An item with an open proposal (the coder asked the human to choose between options) is `blocked`
      "⏸ waiting for you". Once the human has picked or approved, put the choice in `Decisions` (title =
-     the decision, body = which option or approval, and why if the note says), `done`.
+     the decision, body = which option or approval, and why if the note says), `done`. If the human
+     cancelled it, record that in `Decisions` ("cancelled: <item>", `done`) and the item goes back to `todo`
+     (or follows whatever the planner decides for it).
    A board holds at most 12 columns: if the plan has more than 10 sections, merge the sections from the
    10th on into one column. Banner = one line on the state of the work. Do not name the board `plan`
    (the planner's) and do not write a `summary` board: `Decisions` replaces it.

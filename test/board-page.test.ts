@@ -430,9 +430,26 @@ describe("board page: proposals", () => {
     const { doc } = await open([proposal({ running: false }), proposal({ id: "q2", running: true })]);
     const buttons = (id: string) => [...doc.querySelectorAll(`[data-proposal="${id}"] button`)];
     expect(buttons("q1").length).toBeGreaterThan(0);
-    expect(buttons("q1").every((b) => b.hasAttribute("disabled"))).toBe(true);
+    // every answer waits for the asker, except cancelling, which only closes the proposal
+    expect(buttons("q1").filter((b) => !b.classList.contains("cancel")).every((b) => b.hasAttribute("disabled"))).toBe(true);
+    expect(doc.querySelector('[data-proposal="q1"] button.cancel')!.hasAttribute("disabled")).toBe(false);
     expect(doc.querySelector('[data-proposal="q1"] .pstate')!.textContent).toBe("coder ไม่ได้เปิดอยู่ — เปิดก่อนแล้วค่อยตอบ");
     expect(buttons("q2").some((b) => b.hasAttribute("disabled"))).toBe(false);
+  });
+
+  it("cancel takes two clicks, sends {kind:'cancel'} and removes the proposal at once", async () => {
+    const { doc, sent } = await open([proposal(), proposal({ id: "q2", question: "Approve the logo?", options: [proposal().options[0]] })]);
+    const cancel = () => doc.querySelector('[data-proposal="q1"] button.cancel') as unknown as HTMLElement;
+    expect(cancel().textContent).toBe("ยกเลิกข้อเสนอนี้");
+    cancel().click();
+    await settle();
+    expect(sent).toHaveLength(0);
+    expect(cancel().textContent).toBe("กดอีกครั้งเพื่อยืนยัน");
+    cancel().click();
+    await settle();
+    expect(JSON.parse(String(sent[0]!.init!.body))).toEqual({ kind: "cancel" });
+    expect(doc.querySelector('[data-proposal="q1"]')).toBeNull();
+    expect(doc.querySelector('[data-proposal="q2"]')).not.toBeNull();
   });
 
   it("pick sends {kind:'pick', option} with JSON content-type, then shows sent", async () => {

@@ -240,6 +240,17 @@ describe("ProposalBook", () => {
   }
   const status = (fn: () => void): number | undefined => { try { fn(); } catch (e) { return e instanceof ProposalError ? e.status : -1; } return undefined; };
 
+  it("cancel closes a proposal of any size, even while the asker is closed; it lands in history with no chosen option", () => {
+    const events = [proposal("r", "p1", "coder", "Sign-up")];
+    const { b, published } = book(events, () => false);
+    expect(status(() => b.answer("p1", { kind: "pick", option: "a" }))).toBe(409); // other answers still need the asker
+    b.answer("p1", { kind: "cancel" });
+    expect(String(published[0]!.content)).toBe("[crewmux] the user answered your proposal p1 (Sign-up): cancelled — do not build it or propose it again; delete its option branches and leave committed code as it is");
+    expect(b.list()).toEqual([]);
+    expect(b.answered()[0]).toMatchObject({ id: "p1", answer: { kind: "cancel" } });
+    expect(b.answered()[0]).not.toHaveProperty("chosen");
+  });
+
   it("answer publishes one user answer; a second answer is 409", () => {
     const { b, published } = book([proposal("r", "p1", "coder")]);
     b.answer("p1", { kind: "pick", option: "a" });

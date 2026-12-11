@@ -413,7 +413,8 @@ proof tier on every claim (`runtime` only when you ran it and saw the output).
 - The human sees the options on the progress page (live before/after preview, changed files if no preview is configured) and answers
   there; the answer is typed into your terminal, first line `[crewmux] the user answered your proposal <id> (<item>): ...`:
   `option X` (pick), `option X, with changes:` (pick plus note and pins), `approved`, `changes requested:` (1-option proposals),
-  or `none of these — make new options:` (redo). Pins name the page, the element and a CSS selector.
+  `none of these — make new options:` (redo), or `cancelled — …` (the human dropped it: build nothing, propose nothing,
+  delete the option branches, leave committed code alone). Pins name the page, the element and a CSS selector.
 - After a pick: merge or cherry-pick that option, apply the note and the pins, commit, and send a 1-option proposal with the **same `base`**.
   After a redo: new options, same `item`. After approval: the item is done; run `git branch -D option/<item-slug>/<id>` for each option.
 - When you re-propose a revised version, add `changes: string[]` (max 5 lines of 200 chars): one line per pin/note saying what you did. The board shows it as "what changed" with the round number and the human's previous answer.
