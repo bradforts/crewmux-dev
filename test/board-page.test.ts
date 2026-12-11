@@ -495,6 +495,25 @@ describe("board page: proposals", () => {
     expect(doc.querySelector('#pvPanel .pane[data-side="after"] .fbar')!.textContent).toContain("bbbbbbb");
   });
 
+  it("on a checklist the preview takes the right side; nothing picked = no placeholder; closing brings the card back", async () => {
+    const { doc } = await open([proposal()]);
+    expect(doc.querySelector("#pvPanel")!.parentElement!.id).toBe("checklist");
+    expect(doc.querySelector("#panel")!.hasAttribute("hidden")).toBe(true); // no "Select an item"
+    expect(doc.querySelector("#panel")!.textContent).toBe("");
+    (doc.querySelector('#tree .item[data-id="s1"]') as unknown as HTMLElement).click();
+    await settle();
+    expect(doc.querySelector("#panel")!.hasAttribute("hidden")).toBe(false);
+    button(doc, '[data-proposal="q1"] .opt[data-opt="b"]', "ดูตัวอย่าง").click();
+    await settle();
+    expect(doc.querySelector("#pvPanel")!.hasAttribute("hidden")).toBe(false);
+    expect(doc.querySelector("#panel")!.hasAttribute("hidden")).toBe(true);
+    (doc.querySelector("#pvPanel .pvclose") as unknown as HTMLElement).click();
+    await settle();
+    expect(doc.querySelector("#pvPanel")!.hasAttribute("hidden")).toBe(true);
+    expect(doc.querySelector("#panel")!.hasAttribute("hidden")).toBe(false);
+    expect(doc.querySelector("#panel .ph")!.textContent).toContain("Sign-up page");
+  });
+
   it("⏸ marks the matching progress card and scrolls to the proposal", async () => {
     const { doc } = await open([proposal()]);
     expect(texts(doc, '#tree .item[data-id="s1"] .wait')).toEqual(["⏸"]);

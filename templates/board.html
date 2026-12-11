@@ -192,6 +192,7 @@ svg.edges.labels{z-index:2}
 .pstate.err{color:var(--blocked)}
 .wait{flex:none;margin-left:auto;cursor:pointer;font-size:.9rem}
 #pvPanel{position:static;margin-bottom:12px}
+.checklist>#pvPanel{margin:0;align-self:flex-start}
 /* Look: a modern product feel. Soft floating cards (shadow, no hard borders), large type with tight
    headings, a faint accent glow behind the page, gradient primary buttons, tinted status surfaces instead of
    side stripes, a frosted tab bar. Placed last so it restyles the rules above; nothing moves. */
@@ -471,6 +472,7 @@ function render() {
   const checklist = b.layout === "checklist";
   for (const el of [$("legend"), $("side"), document.querySelector(".canvas")]) el.hidden = checklist;
   $("checklist").hidden = !checklist;
+  placePv(checklist);
   if (checklist) {
     $("cols").replaceChildren();
     renderTree();
@@ -603,20 +605,28 @@ const subjectKey = (sub) => sub.preview ? JSON.stringify([sub.preview.before, su
 
 /** The right side of the checklist. Rebuilt per card; on a re-render only the parts that changed. */
 function checklistDetail() {
-  if (pv) return; // the proposal option owns the detail machinery
   const panel = $("panel");
+  panel.hidden = !!pv; // the proposal option owns the right side (and the detail machinery) while it is open
+  if (pv) return;
   const sub = subject();
   if (!sub || detail.id !== sub.id || detail.key !== subjectKey(sub)) {
     closeDetail();
-    if (!sub) {
+    if (!sub) { // nothing picked: no placeholder, the right side stays empty
       panel.classList.remove("wide");
-      panel.replaceChildren(h("div", { class: "ph" }, h("h2", { text: "Select an item" })),
-        h("p", { class: "hint", text: "Pick a subtopic on the left to see what changed and the program before and after." }));
+      panel.replaceChildren();
+      panel.hidden = true;
       return;
     }
     openDetail(sub);
   }
   paintDetail();
+}
+
+/** On a checklist board the proposal preview sits on the right, where a card's detail goes; elsewhere under the proposals. */
+function placePv(checklist) {
+  const pvp = $("pvPanel"), home = checklist ? $("checklist") : $("proposals");
+  if (pvp.parentElement === home) return;
+  if (checklist) home.insertBefore(pvp, $("panel")); else home.append(pvp);
 }
 
 /** Build the panel's skeleton (frames once) and start the previews. */
@@ -914,6 +924,7 @@ function closePv() {
   closeDetail();
   $("pvPanel").hidden = true;
   $("pvPanel").replaceChildren();
+  if (board && board.layout === "checklist") checklistDetail(); // the selected card's detail comes back
 }
 
 function openOption(p, o, changes) {
@@ -921,6 +932,7 @@ function openOption(p, o, changes) {
   pv = { answered: !!p.answered, pid: p.id, opt: o.id, title: `${p.item || p.question} — ${o.title}`, preview, single: p.options.length === 1, changes: !!changes, pointing: !!changes, pins: [], note: "", posted: null, ui: null };
   if (changes) view = "after"; // pins go on the After frame only
   $("pvPanel").hidden = false;
+  $("panel").hidden = !!(board && board.layout === "checklist");
   openDetail(subject());
   paintDetail();
   if (changes) { pv.ui = buildPinBox(p); $("pvPanel").append(pv.ui.root); syncPins(); }
