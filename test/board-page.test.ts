@@ -609,6 +609,13 @@ describe("board page: proposals", () => {
     ]);
     expect(t.doc.querySelector("#proposals")!.hasAttribute("hidden")).toBe(false);
     expect(texts(t.doc, "#ansList .ans")).toEqual(["✓ อนุมัติแล้ว — Two columns", "✓ เลือก Two columns", "✎ ขอแก้ — Two columns", "✎ ขอแก้ — Two columns", "↻ ขอแบบใหม่"]);
+    // folded by default into one toggle; it opens, and stays open across the next poll
+    const toggle = () => t.doc.querySelector("#ansList .anstoggle") as unknown as HTMLElement;
+    expect(toggle().textContent).toBe("ตอบไปแล้ว 5 เรื่อง ▸");
+    expect(t.doc.querySelector("#ansList .ansitems")!.hasAttribute("hidden")).toBe(true);
+    toggle().click();
+    expect(toggle().textContent).toBe("ตอบไปแล้ว 5 เรื่อง ▾");
+    expect(t.doc.querySelector("#ansList .ansitems")!.hasAttribute("hidden")).toBe(false);
     (t.doc.querySelector('[data-answered="a2"]') as unknown as HTMLElement).click();
     await settle();
     expect(t.calls.filter((c) => c.url.includes("/preview/"))).toEqual([{ method: "POST", url: "/board/proposals/a2/preview/b?t=x" }]);
