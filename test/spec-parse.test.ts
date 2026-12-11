@@ -1,0 +1,92 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { extractBlocks } from "../src/spec/blocks.js";
+import { parseDb, parseFlow } from "../src/spec/parse.js";
+import { parseField } from "../src/spec/type-lang.js";
+
+const read = (p: string): string => readFileSync(join(import.meta.dirname, "fixtures/specs", p), "utf8");
+const apiBlock = (extra: string): string => `# x\n\n\`\`\`api\nid: a\nmethod: POST\npath: /a\ncollection: c\nop: create\n${extra}\n\`\`\`\n`;
+
+describe("spec parser", () => {
+  it("parses the clean fixture", () => {
+    const f = parseFlow(read("clean/flow.md"), "flow.md");
+    expect(f.errors).toEqual([]);
+    expect(f.apis.map((a) => a.id)).toEqual(["createTask", "listTasks", "deleteUser"]);
+    expect(f.apis[0]!.request.assigneeId).toMatchObject({ type: { kind: "ref", collection: "users" }, required: true });
+    expect(f.apis[0]!.sideEffects).toEqual([{ collection: "users", op: "update", fields: ["taskCount"] }]);
+    expect(f.apis[2]!.params._id).toMatchObject({ type: { kind: "scalar", name: "objectId" }, required: true });
+    expect(f.steps.map((s) => s.id)).toEqual(["create-task", "assign-task", "remove-user"]);
+    expect(f.steps[1]).toMatchObject({ after: ["create-task"], uses: ["listTasks"], touchesData: true });
+    expect(f.summary).toHaveLength(3);
+    expect(f.summary![2]).toMatchObject({ id: "deleteUser", method: "DELETE", path: "/api/users/:id" });
+  });
+
+  it("parses the clean db fixture", () => {
+    const d = parseDb(read("clean/db-relationship.md"), "db.md");
+    expect(d.errors).toEqual([]);
+    expect(d.collections.map((c) => c.name)).toEqual(["users", "tasks"]);
+    expect(d.collections[1]!.indexes).toEqual([{ keys: { assigneeId: 1 } }]);
+  });
+
+  it("inline braces with array and ref", () => {
+    const f = parseFlow(apiBlock("request: { tags: string[], owner: ref(users)!, items: { sku: string!, qty: int! }[] }"), "flow.md");
+    expect(f.errors).toEqual([]);
+    expect(f.apis[0]!.request.tags!.type).toEqual({ kind: "array", of: { kind: "scalar", name: "string" } });
+    expect(f.apis[0]!.request.items!.type.kind).toBe("array");
+  });
+
+  it("parses CRLF file", () => {
+    expect(parseFlow(read("clean/flow.md").replaceAll("\n", "\r\n"), "flow.md").errors).toEqual([]);
+  });
+
+  it("unknown key -> SPEC_PARSE_ERROR with fence line", () => {
+    const f = parseFlow(apiBlock("bogus: 1"), "flow.md");
+    expect(f.errors).toHaveLength(1);
+    expect(f.errors[0]).toMatchObject({ code: "SPEC_PARSE_ERROR", severity: "BLOCKER", owner: "both" });
+    expect(f.errors[0]!.evidence[0]).toEqual({ file: "flow.md", line: 3 });
+  });
+
+  it("computed() in a request -> SPEC_PARSE_ERROR", () => {
+    const f = parseFlow(apiBlock("request: { n: computed(a+b) }"), "flow.md");
+    expect(f.errors.map((e) => e.code)).toEqual(["SPEC_PARSE_ERROR"]);
+  });
+
+  it("db: onDelete and default parsed with own line", () => {
+    const d = parseDb(read("clean/db-relationship.md"), "db.md");
+    const tasks = d.collections[1]!;
+    expect(tasks.fields.assigneeId).toMatchObject({ type: { kind: "ref", collection: "users" }, required: true, onDelete: "restrict" });
+    expect(tasks.fields.createdAt).toMatchObject({ required: true, default: "now" });
+    expect(tasks.fields.title!.line).toBe(read("clean/db-relationship.md").split("\n").findIndex((l) => l.includes("title:")) + 1);
+  });
+
+  it("Thai prose outside blocks is ignored", () => {
+    const f = parseFlow(`สวัสดี\n\n\`\`\`ts\nid: not parsed\n\`\`\`\n\nข้อความ\n`, "flow.md");
+    expect(f.errors).toEqual([]);
+    expect(f.apis).toEqual([]);
+  });
+
+  it("duplicate ids, missing keys and unknown types are errors", () => {
+    const dup = parseFlow(apiBlock("") + apiBlock(""), "flow.md");
+    expect(dup.errors).toHaveLength(1);
+    expect(parseFlow("```api\nid: a\n```\n", "f").errors).toHaveLength(1);
+    expect(parseFlow(apiBlock("request: { a: strng! }"), "f").errors).toHaveLength(1);
+  });
+
+  it("uses the last matching summary table only", () => {
+    const md = "| id | method | path |\n|--|--|--|\n| a | GET | /a |\n\ntext\n\n| ID | Method | Path |\n|--|--|--|\n| b | POST | /b |\n";
+    expect(parseFlow(md, "f").summary).toEqual([{ id: "b", method: "POST", path: "/b", line: 9 }]);
+    expect(parseFlow("no table", "f").summary).toBeUndefined();
+  });
+
+  it("extractBlocks reports fence lines", () => {
+    expect(extractBlocks("a\n```step\nid: x\n```\n")).toEqual([{ lang: "step", text: "id: x", line: 2 }]);
+  });
+
+  it("parseField rejects bad input", () => {
+    expect(parseField("ref(users)! onDelete=cascade", "api-request", 1)).toHaveProperty("error");
+    expect(parseField("string! onDelete=cascade", "db", 1)).toHaveProperty("error");
+    expect(parseField("transient", "api-response", 1)).toMatchObject({ type: { kind: "transient" } });
+    expect(parseField("string?", "db", 4)).toMatchObject({ nullable: true, required: false, line: 4 });
+  });
+});

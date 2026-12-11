@@ -11,11 +11,13 @@ const ALLOWED: Record<string, string[]> = {
   config: ["protocol", "config"],
   core: ["protocol", "config", "core"],
   agents: ["protocol", "config", "agents"],
-  bridge: ["protocol", "config", "core", "workspace", "bridge"],
+  spec: ["spec"],
+  servers: ["config", "spec", "servers"],
+  bridge: ["protocol", "config", "core", "workspace", "spec", "bridge"],
   workspace: ["protocol", "workspace"],
   persistence: ["protocol", "persistence"],
   terminal: ["terminal"],
-  runtime: ["protocol", "config", "core", "agents", "bridge", "workspace", "persistence", "terminal", "runtime"],
+  runtime: ["protocol", "config", "core", "agents", "bridge", "workspace", "persistence", "terminal", "spec", "runtime"],
   ui: ["protocol", "config", "persistence", "ui"], // read-only viewer: never core/bridge/runtime
   root: ["*"], // src/cli.ts — entry point
 };
