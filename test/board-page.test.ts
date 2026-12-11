@@ -85,7 +85,9 @@ describe("board page: checklist layout", () => {
     expect(tree).not.toBeNull();
     expect(texts(doc, "#tree .topic-count")).toEqual(["1/2 · 50%", "0/1 · 0%"]);
     expect([...doc.querySelectorAll("#tree .item .g")].map((g) => g.getAttribute("data-s"))).toEqual(["done", "active", "todo"]);
-    expect(texts(doc, "#tree .item .g")).toEqual(["✓", "", ""]);
+    // SVG marks: a white check on the done disc, a half pie in the active ring, a plain ring for todo
+    const marks = [...doc.querySelectorAll("#tree .item .g")].map((g) => [...g.querySelectorAll("svg > *")].map((e) => e.getAttribute("class")).join(" "));
+    expect(marks).toEqual(["disc mark", "ring pie", "ring"]);
     expect(tree.textContent).toContain("Sign-up page");
     // columns-only pieces are not shown
     expect(doc.querySelector(".canvas")!.hasAttribute("hidden")).toBe(true);

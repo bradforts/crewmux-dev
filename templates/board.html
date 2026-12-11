@@ -330,10 +330,21 @@ h1{font-size:2rem;font-weight:800;letter-spacing:-.025em;line-height:1.2;margin:
 .item.sel>span:nth-child(2){color:var(--active);font-weight:600}
 .item.done>span:nth-child(2){color:var(--muted)}
 .item.blocked>span:nth-child(2){color:var(--blocked);font-weight:600}
-.g{width:18px;height:18px;margin-top:0;border-width:1.5px;font-size:10px;border-color:color-mix(in srgb,var(--todo) 60%,transparent)}
-.g[data-s="done"]{background:color-mix(in srgb,var(--done) 14%,var(--panel));border-color:transparent;color:var(--done)}
-.g[data-s="blocked"]{background:color-mix(in srgb,var(--blocked) 14%,var(--panel));border-color:transparent;color:var(--blocked)}
-.g[data-s="active"]{border-color:var(--active);background:conic-gradient(var(--active) 0 50%,transparent 50% 100%)}
+/* status marks: SVG discs with a soft halo, white strokes with round caps */
+.g{--c:var(--todo);width:20px;height:20px;margin-top:0;border:0;border-radius:50%;background:none;display:inline-flex}
+.g svg{display:block;width:20px;height:20px;overflow:visible}
+.g[data-s="done"]{--c:var(--done)}
+.g[data-s="blocked"]{--c:var(--blocked)}
+.g[data-s="active"]{--c:var(--active)}
+.g[data-s="info"]{--c:var(--info)}
+.g[data-s="done"],.g[data-s="blocked"],.g[data-s="info"]{box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 16%,transparent)}
+.g .disc{fill:var(--c)}
+.g .mark{fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.g .ring{fill:none;stroke:color-mix(in srgb,var(--c) 55%,transparent);stroke-width:1.6}
+.g[data-s="active"] .ring{stroke:var(--c);stroke-width:1.8}
+.g .pie{fill:var(--c)}
+.item.done .g{opacity:.9}
+.item:hover .g[data-s="todo"] .ring{stroke:var(--edge)}
 .wait{font-size:.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--waitbg);color:var(--wait)}
 ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--muted) 35%,transparent);border-radius:999px;border:2px solid var(--bg)}
 @media (max-width:900px){
@@ -387,8 +398,20 @@ const $ = (id) => document.getElementById(id);
 // Exported file: the data is embedded (JSON, parsed — never evaluated); nothing is fetched.
 const snapshot = document.getElementById("board-snapshot");
 /** Checklist tree glyphs per card status. */
-const GLYPH = { done: "✓", active: "", blocked: "✕", todo: "", info: "" };
-const icon = (status) => h("span", { class: "g", "data-s": status, "aria-hidden": "true", text: GLYPH[status] || "" });
+/** Status mark as a small SVG: solid disc + white check / cross for done / blocked, a half-filled ring for active, a plain ring for todo. */
+function icon(status) {
+  const g = h("span", { class: "g", "data-s": status, "aria-hidden": "true" });
+  const svg = s("svg", { viewBox: "0 0 20 20", width: "20", height: "20" }, g);
+  if (status === "done" || status === "blocked" || status === "info") {
+    s("circle", { class: "disc", cx: "10", cy: "10", r: "9" }, svg);
+    const d = status === "done" ? "M6 10.3l2.7 2.7L14.2 7.5" : status === "blocked" ? "M7.2 7.2l5.6 5.6M12.8 7.2l-5.6 5.6" : "M10 9v4.6M10 6.4v.1";
+    s("path", { class: "mark", d }, svg);
+  } else {
+    s("circle", { class: "ring", cx: "10", cy: "10", r: "8.2" }, svg);
+    if (status === "active") s("path", { class: "pie", d: "M10 5a5 5 0 0 1 0 10z" }, svg);
+  }
+  return g;
+}
 const CHANGE = { new: "+ ", changed: "~ ", removed: "− " };
 const SIDES = { before: { label: "Before", starting: "starting the old version…", missing: "did not exist before" },
   after: { label: "After", starting: "starting the new version…", missing: "not built yet" } };
