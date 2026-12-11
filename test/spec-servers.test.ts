@@ -1,0 +1,133 @@
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { assertAllowedRole, type ServerEnv } from "../src/servers/common.js";
+import { createDatabaseServer } from "../src/servers/database.js";
+import { createTaskflowServer } from "../src/servers/taskflow.js";
+import { specPaths } from "../src/spec/store.js";
+import { specStatus } from "../src/spec/status.js";
+
+const FIX = join(import.meta.dirname, "fixtures/specs");
+let root: string;
+let agents: string;
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "spec-servers-"));
+  agents = join(root, ".agents");
+  mkdirSync(agents);
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+const install = (fixture: string, feature = "feat"): void => {
+  const p = specPaths(agents, feature);
+  mkdirSync(p.dir, { recursive: true });
+  cpSync(join(FIX, fixture, "flow.md"), p.flow);
+  cpSync(join(FIX, fixture, "db-relationship.md"), p.db);
+};
+const connect = async (server: McpServer): Promise<Client> => {
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "t", version: "0" });
+  await Promise.all([server.connect(a), client.connect(b)]);
+  return client;
+};
+const env = (role: string): ServerEnv => ({ root, agentsDir: agents, role });
+const call = async (c: Client, name: string, args: Record<string, unknown>) => {
+  const r = (await c.callTool({ name, arguments: args })) as { isError?: boolean; structuredContent?: Record<string, any>; content: { text: string }[] };
+  return r;
+};
+const names = async (c: Client): Promise<string[]> => (await c.listTools()).tools.map((t) => t.name).sort();
+
+describe("auditor servers", () => {
+  it("lists the documented tools", async () => {
+    expect(await names(await connect(createTaskflowServer(env("tf"))))).toEqual(["spec_check", "spec_negotiation_respond", "spec_parse_flow", "spec_receipt", "spec_synthesize_for_user"]);
+    expect(await names(await connect(createDatabaseServer(env("db"))))).toEqual(["db_negotiation_respond", "db_spec_audit", "db_spec_receipt"]);
+  });
+
+  it("spec_parse_flow returns apis, steps, summary and field contract", async () => {
+    install("clean");
+    const r = await call(await connect(createTaskflowServer(env("tf"))), "spec_parse_flow", { feature: "feat" });
+    expect(r.isError).toBeFalsy();
+    expect(r.structuredContent!.apis.length).toBeGreaterThan(0);
+    expect(Object.keys(r.structuredContent!.fieldContract).length).toBe(r.structuredContent!.apis.length);
+  });
+
+  it("spec_check returns the BLOCKER and creates the negotiation file", async () => {
+    install("extra-payload-field");
+    const r = await call(await connect(createTaskflowServer(env("tf"))), "spec_check", { feature: "feat" });
+    expect(r.structuredContent!.findings.some((f: any) => f.code === "EXTRA_PAYLOAD_FIELD" && f.severity === "BLOCKER")).toBe(true);
+    expect(existsSync(join(agents, "artifacts", "negotiations", "feat.json"))).toBe(true);
+  });
+
+  it("both receipts on a clean spec make it clean", async () => {
+    install("clean");
+    const tf = await call(await connect(createTaskflowServer(env("tf"))), "spec_receipt", { feature: "feat" });
+    const db = await call(await connect(createDatabaseServer(env("db"))), "db_spec_receipt", { feature: "feat" });
+    expect(tf.structuredContent!.verdict).toBe("clean");
+    expect(db.structuredContent!.verdict).toBe("clean");
+    expect(specStatus(agents, "feat").clean).toBe(true);
+    expect(existsSync(join(agents, "knowledge", "reviews", "feat-spec.md"))).toBe(true);
+  });
+
+  it("a blocked spec yields a blocked receipt and no review file", async () => {
+    install("extra-payload-field");
+    const r = await call(await connect(createTaskflowServer(env("tf"))), "spec_receipt", { feature: "feat" });
+    expect(r.structuredContent!.verdict).toBe("blocked");
+    expect(existsSync(join(agents, "knowledge", "reviews", "feat-spec.md"))).toBe(false);
+  });
+
+  it("a missing spec file yields blocked and skips the negotiation refresh", async () => {
+    const p = specPaths(agents, "feat");
+    mkdirSync(p.dir, { recursive: true });
+    cpSync(join(FIX, "clean", "flow.md"), p.flow);
+    const c = await connect(createDatabaseServer(env("db")));
+    expect((await call(c, "db_spec_receipt", { feature: "feat" })).structuredContent!.verdict).toBe("blocked");
+    const r = await call(c, "db_spec_audit", { feature: "feat" });
+    expect(r.isError).toBeFalsy();
+    expect(existsSync(join(agents, "artifacts", "negotiations", "feat.json"))).toBe(false);
+  });
+
+  it("invalid feature is an error and writes nothing", async () => {
+    for (const [c, tool] of [
+      [await connect(createTaskflowServer(env("tf"))), "spec_receipt"],
+      [await connect(createDatabaseServer(env("db"))), "db_spec_receipt"],
+    ] as const) {
+      const r = await call(c, tool, { feature: "../x" });
+      expect(r.isError).toBe(true);
+    }
+    expect(existsSync(join(agents, "state"))).toBe(false);
+    expect(existsSync(join(agents, "artifacts"))).toBe(false);
+    expect(existsSync(join(root, "x"))).toBe(false);
+  });
+
+  it("assertAllowedRole needs the server in the role's mcp list", () => {
+    writeFileSync(join(agents, "roles.yaml"), "roles:\n  tf:\n    agent: claude\n    mcp: [taskflow]\n  other:\n    agent: claude\n");
+    expect(() => assertAllowedRole(agents, "tf", "taskflow")).not.toThrow();
+    expect(() => assertAllowedRole(agents, "tf", "database")).toThrow(/database/);
+    expect(() => assertAllowedRole(agents, "other", "taskflow")).toThrow(/taskflow/);
+    expect(() => assertAllowedRole(agents, "nobody", "taskflow")).toThrow(/nobody/);
+  });
+
+  it("full negotiation round ends with a recommended question", async () => {
+    install("extra-payload-field");
+    const tf = await connect(createTaskflowServer(env("tf")));
+    const db = await connect(createDatabaseServer(env("db")));
+    await call(tf, "spec_check", { feature: "feat" });
+    const neg = JSON.parse(readFileSync(join(agents, "artifacts", "negotiations", "feat.json"), "utf8"));
+    for (const t of neg.tickets) {
+      expect((await call(tf, "spec_negotiation_respond", { feature: "feat", ticket: t.id, choice: "A", note: "n" })).isError).toBeFalsy();
+      expect((await call(db, "db_negotiation_respond", { feature: "feat", ticket: t.id, choice: "A", note: "n" })).isError).toBeFalsy();
+    }
+    const q = await call(tf, "spec_synthesize_for_user", { feature: "feat" });
+    expect(q.structuredContent!.question).toContain("recommended: 1A");
+  });
+
+  it("synthesize errors before the negotiation is ready", async () => {
+    install("extra-payload-field");
+    const tf = await connect(createTaskflowServer(env("tf")));
+    await call(tf, "spec_check", { feature: "feat" });
+    expect((await call(tf, "spec_synthesize_for_user", { feature: "feat" })).isError).toBe(true);
+  });
+});

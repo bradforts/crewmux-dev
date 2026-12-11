@@ -14,6 +14,7 @@ import { runPanel } from "./ui/panel-runner.js";
 import { controlSocketPath, sendControl, startControlServer, stopControlServer } from "./runtime/control.js";
 import { ProjectBoards } from "./runtime/project-boards.js";
 import { BOARD_PAGE, exportFileName, snapshotHtml } from "./runtime/board-export.js";
+import { runStdioServer } from "./servers/common.js";
 import { BoardName, TEAM_BOARD, type Board } from "./protocol/index.js";
 
 const TEMPLATE = resolve(dirname(fileURLToPath(import.meta.url)), "..", "templates", AGENT_DIR);
@@ -36,6 +37,7 @@ const USAGE = `crewmux-leap — run Claude Code, Codex and other agent CLIs side
                                          (default .agents/boards/<name>-<yyyymmdd-hhmm>.html)
   crewmux-leap doctor                      check config, tmux and agent binaries
   crewmux-leap init [--force]              only create .agents/ in the current directory
+  crewmux-leap mcp <taskflow|database>  (started by the harness for auditor roles)
   crewmux-leap help                        this text
 `;
 
@@ -329,6 +331,7 @@ async function main(argv: string[]): Promise<void> {
       return;
     }
     case "serve": return serve(args);
+    case "mcp": return runStdioServer(args[0] ?? "");
     case "compact": {
       // `compact <role> | --all [--focus "what to keep"]`
       const raw = argv.slice(1);
