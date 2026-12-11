@@ -1,6 +1,13 @@
 import { OPTIONS } from "./options.js";
 import type { ApiBlock, CollectionBlock, DbSpec, Evidence, Field, FieldType, Finding, FindingCode, FlowSpec, Owner, Severity, StepBlock } from "./types.js";
 
+/**
+ * Paths must be unique per problem (waivers match on code+path). Formats: api:<id>.<section>.<dotted>, api:<id>.collection,
+ * api:<id>.sideEffects.<coll>[.<field>], step:<id>[.uses.<apiId>], summary:<id>, collection:<name>.<dotted>,
+ * ORPHAN_ON_DELETE api:<id>.delete(<deletedCollection>)-><referencer>.<dotted> (one per deleting api/sideEffect and referencing field),
+ * MISSING_REQUIRED_DB_FIELD api:<id>.request.<field> (the api that omits it).
+ */
+const QUERY_OPTIONS = ["remove the filter from the query", "add the field to the collection"];
 const RULES: Record<FindingCode, { owner: Owner; severity: Severity }> = {
   SPEC_PARSE_ERROR: { owner: "both", severity: "BLOCKER" },
   STEP_WITHOUT_API: { owner: "taskflow", severity: "MAJOR" },
@@ -19,13 +26,13 @@ const RULES: Record<FindingCode, { owner: Owner; severity: Severity }> = {
   MISSING_ID: { owner: "database", severity: "BLOCKER" },
 };
 
-const finding = (code: FindingCode, path: string, message: string, evidence: Evidence[]): Finding => ({
+const finding = (code: FindingCode, path: string, message: string, evidence: Evidence[], options: string[] = OPTIONS[code]): Finding => ({
   code,
   ...RULES[code],
   path,
   message,
   evidence,
-  options: OPTIONS[code],
+  options,
 });
 
 type Fields = Record<string, Field>;
@@ -100,7 +107,7 @@ function checkSteps(flow: FlowSpec): Finding[] {
   const at = (line: number): Evidence[] => [{ file: flow.file, line }];
   for (const s of flow.steps) {
     if (s.uses.length === 0 && s.touchesData) out.push(finding("STEP_WITHOUT_API", `step:${s.id}`, `step "${s.id}" uses no api and does not declare touchesData: false`, at(s.line)));
-    for (const u of s.uses.filter((x) => !apiIds.has(x))) out.push(finding("UNKNOWN_API_REF", `step:${s.id}`, `step "${s.id}" uses api "${u}" which has no api block`, at(s.line)));
+    for (const u of s.uses.filter((x) => !apiIds.has(x))) out.push(finding("UNKNOWN_API_REF", `step:${s.id}.uses.${u}`, `step "${s.id}" uses api "${u}" which has no api block`, at(s.line)));
   }
   const ids = new Set(flow.steps.map((s) => s.id));
   const next = new Map(flow.steps.map((s) => [s.id, [] as string[]]));
@@ -185,7 +192,8 @@ function compareFields(s: Side, section: Section, apiFields: Fields, dbFields: F
     const evidence = (extra?: Field): Evidence[] => [{ file: s.flow.file, line: field.line }, { file: s.db.file, line: extra?.line ?? dbLine }];
     if (!dbField) {
       if (section === "response") s.out.push(finding("UNBACKED_RESPONSE_FIELD", apiPath, `response field ${path} of ${api.id} is not in collection "${coll.name}" and not computed/joined/transient`, evidence()));
-      else if (section === "query" || (written && (section === "request" || section === "params"))) s.out.push(finding("EXTRA_PAYLOAD_FIELD", apiPath, `${section} field ${path} of ${api.id} is not in collection "${coll.name}"`, evidence()));
+      else if (section === "query") s.out.push(finding("EXTRA_PAYLOAD_FIELD", apiPath, `query field ${path} of ${api.id} is not in collection "${coll.name}"`, evidence(), QUERY_OPTIONS));
+      else if (written && (section === "request" || section === "params")) s.out.push(finding("EXTRA_PAYLOAD_FIELD", apiPath, `${section} field ${path} of ${api.id} is not in collection "${coll.name}"`, evidence()));
       continue;
     }
     const d = unwrap(dbField.type);
@@ -210,7 +218,7 @@ function checkApiRefs(flow: FlowSpec, db: DbSpec, api: ApiBlock, out: Finding[])
       if (base.kind === "ref" && !db.collections.some((c) => c.name === base.collection)) out.push(finding("DANGLING_REF", where, `${path} references unknown collection "${base.collection}"`, ev));
       if (base.kind === "joined") {
         const target = db.collections.find((c) => c.name === base.collection);
-        if (!target?.fields[base.field]) out.push(finding("DANGLING_REF", where, `joined(${base.collection}.${base.field}) does not exist`, ev));
+        if (!target?.fields[base.field]) out.push(finding("DANGLING_REF", where, `joined(${base.collection}.${base.field}) does not exist`, target ? [...ev, { file: db.file, line: target.line }] : ev));
       }
     });
   }
@@ -236,18 +244,21 @@ function checkMissingRequired(s: Side): void {
   const supplied = new Set([...Object.keys(api.params), ...Object.keys(api.request)].map((n) => (n === "id" && !coll.fields.id ? "_id" : n)));
   for (const [name, f] of Object.entries(coll.fields)) {
     if (!f.required || f.default !== undefined || name === "_id" || supplied.has(name)) continue;
-    s.out.push(finding("MISSING_REQUIRED_DB_FIELD", `collection:${coll.name}.${name}`, `required field ${coll.name}.${name} has no default and is absent from the request of ${api.id}`, [{ file: s.db.file, line: f.line }, { file: s.flow.file, line: api.line }]));
+    s.out.push(finding("MISSING_REQUIRED_DB_FIELD", `api:${api.id}.request.${name}`, `required field ${coll.name}.${name} has no default and is absent from the request of ${api.id}`, [{ file: s.db.file, line: f.line }, { file: s.flow.file, line: api.line }]));
   }
 }
 
+/** Deleting X (the api's own op or a `sideEffects` delete) orphans every `ref(X)` field lacking onDelete. */
 function checkOrphans(flow: FlowSpec, db: DbSpec, api: ApiBlock, out: Finding[]): void {
-  if (api.op !== "delete") return;
-  for (const c of db.collections) {
-    walkFields(c.fields, "", (path, field, base) => {
-      if (base.kind === "ref" && base.collection === api.collection && !field.onDelete) {
-        out.push(finding("ORPHAN_ON_DELETE", `collection:${c.name}.${path}`, `${api.id} deletes ${api.collection} but ${c.name}.${path} references it without onDelete`, [{ file: flow.file, line: api.line }, { file: db.file, line: field.line }]));
-      }
-    });
+  const targets = new Set(api.sideEffects.filter((se) => se.op === "delete").map((se) => se.collection));
+  if (api.op === "delete") targets.add(api.collection);
+  for (const target of [...targets].filter((t) => db.collections.some((c) => c.name === t))) {
+    for (const c of db.collections) {
+      walkFields(c.fields, "", (path, field, base) => {
+        if (base.kind !== "ref" || base.collection !== target || field.onDelete) return;
+        out.push(finding("ORPHAN_ON_DELETE", `api:${api.id}.delete(${target})->${c.name}.${path}`, `${api.id} deletes ${target} but ${c.name}.${path} references it without onDelete`, [{ file: flow.file, line: api.line }, { file: db.file, line: field.line }]));
+      });
+    }
   }
 }
 
@@ -256,6 +267,7 @@ export function checkCross(flow: FlowSpec, db: DbSpec): Finding[] {
   for (const api of flow.apis) {
     checkApiRefs(flow, db, api, out);
     checkSideEffects(flow, db, api, out);
+    checkOrphans(flow, db, api, out);
     const coll = db.collections.find((c) => c.name === api.collection);
     if (!coll) {
       out.push(finding("UNKNOWN_COLLECTION", `api:${api.id}.collection`, `api ${api.id} uses collection "${api.collection}" which is not in ${db.file}`, [{ file: flow.file, line: api.line }]));
@@ -264,7 +276,6 @@ export function checkCross(flow: FlowSpec, db: DbSpec): Finding[] {
     const side: Side = { flow, db, api, coll, out };
     for (const section of ["params", "query", "request", "response"] as const) compareFields(side, section, api[section], coll.fields, "", coll.line, true);
     checkMissingRequired(side);
-    checkOrphans(flow, db, api, out);
   }
   return out;
 }
