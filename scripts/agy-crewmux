@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# crewmux wrapper for agy (Antigravity CLI).
+# agy has no --mcp-config flag and reads MCP servers only from ~/.gemini/config/mcp_config.json,
+# while the harness hands every session a fresh URL + token in env vars. So: register the
+# harness MCP with this session's values, then start agy with the role prompt as its first message.
+set -uo pipefail
+
+: "${HARNESS_MCP_URL:?agy-crewmux: HARNESS_MCP_URL not set — start this through crewmux}"
+: "${HARNESS_MCP_TOKEN:?agy-crewmux: HARNESS_MCP_TOKEN not set — start this through crewmux}"
+
+NAME=harness
+CONFIG="$HOME/.gemini/config/mcp_config.json"
+
+agy mcp add --header "Authorization: Bearer ${HARNESS_MCP_TOKEN}" "$NAME" "$HARNESS_MCP_URL" >/dev/null || {
+  echo "agy-crewmux: could not register the harness MCP server" >&2; exit 1; }
+
+if [[ -n "${HARNESS_SYSTEM_PROMPT:-}" ]]; then
+  agy "$@" -i "$HARNESS_SYSTEM_PROMPT"
+else
+  agy "$@"
+fi
+status=$?
+
+# The token dies with the session. Remove the entry unless another agy session has re-registered it since.
+if grep -qF "Bearer ${HARNESS_MCP_TOKEN}" "$CONFIG" 2>/dev/null; then
+  agy mcp remove "$NAME" >/dev/null 2>&1 || true
+fi
+exit $status

@@ -62,6 +62,10 @@ step "Linking the '$BIN_NAME' command"
 GLOBAL_BIN="$(npm prefix -g)/bin"
 mkdir -p "$GLOBAL_BIN"
 ln -sf "$DIR/dist/cli.js" "$GLOBAL_BIN/$BIN_NAME"
+if [ -f "$DIR/scripts/agy-crewmux" ]; then
+  chmod +x "$DIR/scripts/agy-crewmux"
+  ln -sf "$DIR/scripts/agy-crewmux" "$GLOBAL_BIN/agy-crewmux"
+fi
 hash -r
 
 if command -v "$BIN_NAME" >/dev/null; then
