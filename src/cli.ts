@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
+import { detectProjectPreview } from "./config/detect-preview.js";
 import { AGENT_DIR, findAgentDir, loadConfig, type LoadedConfig } from "./config/load.js";
 import { previewEnvWarnings } from "./config/schema.js";
 import { Harness } from "./runtime/harness.js";
@@ -35,7 +36,8 @@ const USAGE = `crewmux-dev — run Claude Code, Codex and other agent CLIs side 
                                          save a board as one self-contained HTML snapshot
                                          (default .crewmux/boards/<name>-<yyyymmdd-hhmm>.html)
   crewmux-dev doctor                  check config, tmux and agent binaries
-  crewmux-dev init [--force]          only create .crewmux/ in the current directory
+  crewmux-dev init [--force] [--agent <id>]
+                                         only create .crewmux/ in the current directory (agent: agy | claude | codex)
   crewmux-dev help                    this text
 `;
 
@@ -60,7 +62,16 @@ function defaultRoles(cfg: LoadedConfig, requested: string[]): string[] {
   return roles;
 }
 
-function init(force: boolean): void {
+function init(force: boolean, agentOverride?: string): void {
+  if (agentOverride) {
+    const known = readdirSync(join(TEMPLATE, "agents"))
+      .filter((f) => f.endsWith(".yaml") || f.endsWith(".yml"))
+      .map((f) => f.replace(/\.ya?ml$/, ""))
+      .sort();
+    if (!known.includes(agentOverride)) {
+      throw new Error(`unknown agent "${agentOverride}" (known in template: ${known.join(", ")})`);
+    }
+  }
   const target = join(process.cwd(), AGENT_DIR);
   if (existsSync(target) && !force) throw new Error(`${AGENT_DIR}/ already exists (use --force to overwrite template files)`);
   cpSync(TEMPLATE, target, { recursive: true, force });
@@ -69,8 +80,25 @@ function init(force: boolean): void {
   if (existsSync(shipped)) renameSync(shipped, join(target, ".gitignore"));
   const project = basename(process.cwd()).replace(/[^A-Za-z0-9_-]/g, "-");
   const cfgFile = join(target, "config.yaml");
-  writeFileSync(cfgFile, readFileSync(cfgFile, "utf8").replace(/^project: .*$/m, `project: ${project}`));
-  console.log(`created ${AGENT_DIR}/ for project "${project}" (roles: .crewmux/roles.yaml)`);
+  let cfgText = readFileSync(cfgFile, "utf8").replace(/^project: .*$/m, `project: ${project}`);
+  const preview = detectProjectPreview(process.cwd());
+  if (preview) {
+    cfgText = cfgText.replace(/\n# Live before\/after previews[\s\S]*$/, `\n${preview.yaml}\n`);
+    for (const [name, content] of Object.entries(preview.extraFiles ?? {})) {
+      writeFileSync(join(target, name), content);
+    }
+  }
+  writeFileSync(cfgFile, cfgText);
+  if (agentOverride) {
+    const rolesFile = join(target, "roles.yaml");
+    writeFileSync(rolesFile, readFileSync(rolesFile, "utf8").replace(/^(\s*agent:\s*).*$/gm, `$1${agentOverride}`));
+  }
+  const details = [
+    "roles: .crewmux/roles.yaml",
+    ...(agentOverride ? [`agent: ${agentOverride}`] : []),
+    ...(preview ? [`preview: ${preview.label}`] : []),
+  ].join(", ");
+  console.log(`created ${AGENT_DIR}/ for project "${project}" (${details})`);
 }
 
 function doctor(): boolean {
@@ -92,7 +120,14 @@ function doctor(): boolean {
   for (const id of used) {
     const def = cfg.agents.get(id)!;
     const bin = effectiveCli(def).command ?? def.kind;
-    check(onPath(bin), `agent "${id}" (${def.kind}) → ${bin}`);
+    const binOk = onPath(bin);
+    check(binOk, `agent "${id}" (${def.kind}) → ${bin}`);
+    if (bin === "agy-crewmux" || bin.endsWith("/agy-crewmux")) {
+      if (!binOk) console.log("  hint: re-run ~/.crewmux-dev/install.sh so 'agy-crewmux' is linked on your PATH");
+      const agyOk = onPath("agy");
+      check(agyOk, `agent "${id}" CLI → agy`);
+      if (!agyOk) console.log("  hint: install Antigravity CLI ('agy') and run 'agy login', or switch agents: crewmux-dev init --force --agent claude");
+    }
   }
   const preview = cfg.project.preview;
   if (preview) {
@@ -297,14 +332,23 @@ async function serve(roles: string[]): Promise<void> {
   for (const sig of ["SIGTERM", "SIGHUP"] as const) process.once(sig, shutdown); // not SIGINT: the tty is raw anyway
 }
 
+function takeOption(raw: string[], flag: string): { value?: string; rest: string[] } {
+  const idx = raw.indexOf(flag);
+  if (idx < 0) return { rest: raw };
+  const value = raw[idx + 1];
+  if (!value || value.startsWith("--")) throw new Error(`missing value for ${flag}`);
+  return { value, rest: raw.filter((_, i) => i !== idx && i !== idx + 1) };
+}
+
 async function main(argv: string[]): Promise<void> {
-  const flags = new Set(argv.filter((a) => a.startsWith("--")));
-  const [cmd, ...args] = argv.filter((a) => !a.startsWith("--")); // so `crewmux --no-attach` still means "default"
+  const { value: agentOverride, rest } = takeOption(argv, "--agent");
+  const flags = new Set(rest.filter((a) => a.startsWith("--")));
+  const [cmd, ...args] = rest.filter((a) => !a.startsWith("--")); // so `crewmux-dev --no-attach` still means "default"
   switch (cmd) {
     case undefined: {
       // The one-command path: set the project up on first use, then open it.
       if (!findAgentDir()) {
-        init(false);
+        init(false, agentOverride);
         if (!doctor()) {
           process.exitCode = 1;
           return;
@@ -312,7 +356,7 @@ async function main(argv: string[]): Promise<void> {
       }
       return up([], !flags.has("--no-attach"), flags.has("--fresh"));
     }
-    case "init": return init(flags.has("--force"));
+    case "init": return init(flags.has("--force"), agentOverride);
     case "doctor": if (!doctor()) process.exitCode = 1; return;
     case "up": return up(args, !flags.has("--no-attach"), flags.has("--fresh"));
     case "down": {

@@ -1,28 +1,65 @@
 #!/usr/bin/env bash
 # crewmux wrapper for agy (Antigravity CLI).
-# agy has no --mcp-config flag and reads MCP servers only from ~/.gemini/config/mcp_config.json,
-# while the harness hands every session a fresh URL + token in env vars. So: register the
-# harness MCP with this session's values, then start agy with the role prompt as its first message.
+# agy has no --mcp-config flag and reads MCP servers from ~/.gemini/config/mcp_config.json,
+# while the harness hands every session a fresh URL + token in env vars. Register each role
+# under its own server name ("harness-<role>") so concurrent agy roles never overwrite each
+# other's bearer token, then start agy with the role prompt as its first message.
 set -uo pipefail
 
-: "${HARNESS_MCP_URL:?agy-crewmux: HARNESS_MCP_URL not set — start this through crewmux}"
-: "${HARNESS_MCP_TOKEN:?agy-crewmux: HARNESS_MCP_TOKEN not set — start this through crewmux}"
+: "${HARNESS_MCP_URL:?agy-crewmux: HARNESS_MCP_URL not set — start this through crewmux-dev}"
+: "${HARNESS_MCP_TOKEN:?agy-crewmux: HARNESS_MCP_TOKEN not set — start this through crewmux-dev}"
 
-NAME=harness
+if ! command -v agy >/dev/null 2>&1; then
+  echo "agy-crewmux: 'agy' not found on PATH — install Antigravity CLI and run 'agy login' first" >&2
+  exit 127
+fi
+
+ROLE_RAW="${HARNESS_ROLE:-default}"
+ROLE_SLUG="$(printf '%s' "$ROLE_RAW" | tr -cs 'A-Za-z0-9_-' '-' | sed 's/^-//;s/-$//')"
+NAME="harness-${ROLE_SLUG:-default}"
 CONFIG="$HOME/.gemini/config/mcp_config.json"
+LOCK_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/crewmux"
+LOCK_FILE="$LOCK_DIR/agy-mcp.lock"
+CLEANED=0
 
-agy mcp add --header "Authorization: Bearer ${HARNESS_MCP_TOKEN}" "$NAME" "$HARNESS_MCP_URL" >/dev/null || {
-  echo "agy-crewmux: could not register the harness MCP server" >&2; exit 1; }
+with_mcp_lock() {
+  if command -v flock >/dev/null 2>&1; then
+    mkdir -p "$LOCK_DIR" 2>/dev/null || true
+    (
+      flock -w 10 9 || true
+      "$@"
+    ) 9>"$LOCK_FILE"
+  else
+    "$@"
+  fi
+}
+
+cleanup() {
+  [ "$CLEANED" -eq 1 ] && return
+  CLEANED=1
+  # The token dies with the session. Remove this role's entry unless a newer session replaced it.
+  with_mcp_lock bash -c '
+    if grep -qF "Bearer $1" "$2" 2>/dev/null; then
+      agy mcp remove "$3" >/dev/null 2>&1 || true
+    fi
+  ' _ "${HARNESS_MCP_TOKEN}" "$CONFIG" "$NAME"
+}
+
+with_mcp_lock agy mcp add --header "Authorization: Bearer ${HARNESS_MCP_TOKEN}" "$NAME" "$HARNESS_MCP_URL" >/dev/null || {
+  echo "agy-crewmux: could not register the harness MCP server ($NAME)" >&2; exit 1; }
+
+trap cleanup EXIT HUP INT TERM
+
+MCP_NOTE="IMPORTANT: Your crewmux MCP server for this session (role \"${ROLE_RAW}\") is named \"${NAME}\". Whenever calling crewmux MCP tools (send_message, list_agents, report_artifact, submit_review, ask_user, update_board, read_messages, compact, guide), ALWAYS use ServerName \"${NAME}\" — never another harness-* server."
 
 if [[ -n "${HARNESS_SYSTEM_PROMPT:-}" ]]; then
-  agy "$@" -i "$HARNESS_SYSTEM_PROMPT"
+  PROMPT="${HARNESS_SYSTEM_PROMPT}"$'\n\n'"${MCP_NOTE}"
 else
-  agy "$@"
+  PROMPT="${MCP_NOTE}"
 fi
+
+agy "$@" -i "$PROMPT"
 status=$?
 
-# The token dies with the session. Remove the entry unless another agy session has re-registered it since.
-if grep -qF "Bearer ${HARNESS_MCP_TOKEN}" "$CONFIG" 2>/dev/null; then
-  agy mcp remove "$NAME" >/dev/null 2>&1 || true
-fi
+cleanup
 exit $status

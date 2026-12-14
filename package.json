@@ -4,10 +4,12 @@
   "description": "Run Claude Code, Codex, Grok and other agent CLIs side by side in tmux, in their native UIs, talking through one MCP bridge",
   "type": "module",
   "bin": {
-    "crewmux-dev": "dist/cli.js"
+    "crewmux-dev": "dist/cli.js",
+    "agy-crewmux": "scripts/agy-crewmux"
   },
   "files": [
     "dist",
+    "scripts",
     "templates",
     "docs",
     "LICENSE",

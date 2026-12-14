@@ -9,13 +9,13 @@ roles:
   gemini-coder:
     agent: agy
     prompt: coder.md
-    autostart: false        # open with: crewmux open gemini
+    autostart: false        # open with: crewmux-dev open gemini-coder
   reviewer:
     agent: agy
     prompt: reviewer.md
-    autostart: false        # open while running: Ctrl-b n → reviewer  (or: crewmux open reviewer)
+    autostart: false        # open while running: Ctrl-b n → reviewer  (or: crewmux-dev open reviewer)
   clean-code:
-    # Different vendor from the coder (codex) on purpose: a reviewer should not grade its own style.
+    # Optional code-style reviewer; change `agent:` if you want a different vendor from the coder.
     agent: agy
     prompt: clean-code.md
     autostart: false
@@ -24,7 +24,7 @@ roles:
       # A repo's own rules are read from where they live, never copied:
       # - ../CLEAN-CODE.md
   coordinator:
-    # Reads every agent's messages (watch) and keeps the summary + progress boards. Edits no files.
+    # Reads every agent's messages (watch) and keeps the progress board (plan status + decisions). Edits no files.
     agent: agy
     prompt: coordinator.md
     autostart: false

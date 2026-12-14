@@ -53,7 +53,7 @@ delivers messages between them.
 ## Requirements
 
 Linux or WSL, Node.js ≥ 22, tmux ≥ 3.2, and the agent CLIs you want to use, already logged in
-(`claude`, `codex`, `grok`, …). pnpm is only needed to build from source.
+(`agy`, `claude`, `codex`, `grok`, …). pnpm is installed automatically if missing.
 
 ## Install
 
@@ -64,15 +64,17 @@ git clone https://github.com/bradforts/crewmux-dev.git ~/.crewmux-dev && bash ~/
 crewmux-dev help
 ```
 
-The installer checks Node/tmux/build tools, installs pnpm if missing, builds, and links the
-`crewmux-dev` command. Run `bash ~/.crewmux-dev/install.sh` again to update.
-Uninstall: `rm -f "$(npm prefix -g)/bin/crewmux-dev" && rm -rf ~/.crewmux-dev`.
+The installer checks Node/tmux/build tools, installs pnpm if missing, builds, and links both
+`crewmux-dev` and `agy-crewmux` (falling back to `~/.local/bin` if npm's global bin is not writable).
+Run `bash ~/.crewmux-dev/install.sh` again to update.
+Uninstall: `rm -f "$(npm prefix -g)/bin/crewmux-dev" "$(npm prefix -g)/bin/agy-crewmux" ~/.local/bin/crewmux-dev ~/.local/bin/agy-crewmux && rm -rf ~/.crewmux-dev`.
 
 ## Use
 
 ```bash
 cd ~/projects/<your-repo>
-crewmux-dev                               # create .crewmux/ if missing → open planner (claude) + coder (codex)
+crewmux-dev                               # create .crewmux/ if missing (default agent: agy) → start planner + coder
+crewmux-dev init --agent claude           # or initialize .crewmux/ using claude / codex instead of agy
 crewmux-dev open reviewer                 # add a role while running
 crewmux-dev status                        # who is running
 crewmux-dev down                          # stop everything (conversations resume next time)

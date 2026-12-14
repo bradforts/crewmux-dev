@@ -1,1 +1,7 @@
 state/
+# scratch the agents write (diffs, test reports) and backups of edited files
+tmp/
+*.diff
+*.patch
+*-report.txt
+*.before-*
