@@ -57,16 +57,16 @@ Linux or WSL, Node.js ≥ 22, tmux ≥ 3.2, and the agent CLIs you want to use, 
 
 ## Install
 
-Install directly from GitHub (for invited collaborators):
+Run inside Linux/WSL (Node.js ≥ 22 installed **inside** Linux, e.g. with nvm — not the Windows one):
 
 ```bash
-npm i -g git+https://github.com/bradforts/crewmux-dev.git
+git clone https://github.com/bradforts/crewmux-dev.git ~/.crewmux-dev && bash ~/.crewmux-dev/install.sh
 crewmux-dev help
 ```
 
-(Or over SSH: `npm i -g git+ssh://git@github.com/bradforts/crewmux-dev.git`.)
-From source: `git clone https://github.com/bradforts/crewmux-dev && cd crewmux-dev && pnpm install && pnpm build && npm link`.
-Uninstall: `npm uninstall -g crewmux-dev`.
+The installer checks Node/tmux/build tools, installs pnpm if missing, builds, and links the
+`crewmux-dev` command. Run `bash ~/.crewmux-dev/install.sh` again to update.
+Uninstall: `rm -f "$(npm prefix -g)/bin/crewmux-dev" && rm -rf ~/.crewmux-dev`.
 
 ## Use
 

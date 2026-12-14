@@ -11,21 +11,14 @@ You need Linux or WSL, Node.js ≥ 22, tmux ≥ 3.2, and the agent CLIs you want
 `grok`, …) already logged in.
 
 ```bash
-npm i -g git+https://github.com/bradforts/crewmux-dev.git
+git clone https://github.com/bradforts/crewmux-dev.git ~/.crewmux-dev && bash ~/.crewmux-dev/install.sh
 crewmux-dev help
 ```
 
-(Or over SSH: `npm i -g git+ssh://git@github.com/bradforts/crewmux-dev.git`.)
+Node.js must be installed inside Linux/WSL (e.g. `nvm install 22`), not the Windows one.
+Re-run `bash ~/.crewmux-dev/install.sh` to update.
 
-From source instead:
-
-```bash
-git clone https://github.com/bradforts/crewmux-dev && cd crewmux-dev
-pnpm install && pnpm build
-npm link                 # global `crewmux-dev` command → this checkout (rebuild = new code)
-```
-
-Uninstall: `npm uninstall -g crewmux-dev` (or `npm unlink -g crewmux-dev` for a source install).
+Uninstall: `rm -f "$(npm prefix -g)/bin/crewmux-dev" && rm -rf ~/.crewmux-dev`.
 
 ---
 
