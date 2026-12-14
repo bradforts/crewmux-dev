@@ -223,7 +223,7 @@ describe("detectPreview", () => {
 describe("scripts/agy-crewmux", () => {
   const WRAPPER = resolve(import.meta.dirname, "../scripts/agy-crewmux");
 
-  it("registers and cleans up a distinct harness-<role> MCP server per role", () => {
+  it("registers the harness MCP server, passes the prompt, and removes it on exit", () => {
     const fakeHome = mkdtempSync(join(tmpdir(), "crewmux-agy-home-"));
     const fakeBin = mkdtempSync(join(tmpdir(), "crewmux-agy-bin-"));
     const logFile = join(fakeHome, "agy.log");
@@ -232,7 +232,6 @@ describe("scripts/agy-crewmux", () => {
     mkdirSync(cfgDir, { recursive: true });
     writeFileSync(cfgFile, "{}\n");
 
-    // Fake agy CLI: records `mcp add`, `mcp remove`, and the `-i` prompt, and persists tokens to mcp_config.json.
     const fakeAgy = join(fakeBin, "agy");
     writeFileSync(fakeAgy, [
       "#!/usr/bin/env bash",
@@ -257,30 +256,23 @@ describe("scripts/agy-crewmux", () => {
     ].join("\n"));
     chmodSync(fakeAgy, 0o755);
 
-    const runRole = (role: string, token: string) =>
-      execFileSync(WRAPPER, ["--dangerously-skip-permissions"], {
-        env: {
-          ...process.env,
-          HOME: fakeHome,
-          XDG_CACHE_HOME: join(fakeHome, ".cache"),
-          PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
-          HARNESS_ROLE: role,
-          HARNESS_MCP_URL: "http://127.0.0.1:45678/mcp",
-          HARNESS_MCP_TOKEN: token,
-          HARNESS_SYSTEM_PROMPT: `You are ${role}.`,
-        },
-        encoding: "utf8",
-      });
-
-    runRole("planner", "tok-planner");
-    runRole("coder", "tok-coder");
+    execFileSync(WRAPPER, ["--dangerously-skip-permissions"], {
+      env: {
+        ...process.env,
+        HOME: fakeHome,
+        XDG_CACHE_HOME: join(fakeHome, ".cache"),
+        PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
+        HARNESS_ROLE: "coder",
+        HARNESS_MCP_URL: "http://127.0.0.1:45678/mcp",
+        HARNESS_MCP_TOKEN: "tok-coder",
+        HARNESS_SYSTEM_PROMPT: "You are coder.",
+      },
+      encoding: "utf8",
+    });
 
     const log = readFileSync(logFile, "utf8");
-    expect(log).toContain("ADD harness-planner http://127.0.0.1:45678/mcp Authorization: Bearer tok-planner");
-    expect(log).toContain("ADD harness-coder http://127.0.0.1:45678/mcp Authorization: Bearer tok-coder");
-    expect(log).toContain('ServerName "harness-planner"');
-    expect(log).toContain('ServerName "harness-coder"');
-    expect(log).toContain("REMOVE harness-planner");
-    expect(log).toContain("REMOVE harness-coder");
+    expect(log).toContain("ADD harness http://127.0.0.1:45678/mcp Authorization: Bearer tok-coder");
+    expect(log).toContain("RUN --dangerously-skip-permissions -i You are coder.");
+    expect(log).toContain("REMOVE harness");
   });
 });
