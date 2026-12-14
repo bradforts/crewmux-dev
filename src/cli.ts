@@ -18,25 +18,25 @@ import { BoardName, TEAM_BOARD, type Board } from "./protocol/index.js";
 
 const TEMPLATE = resolve(dirname(fileURLToPath(import.meta.url)), "..", "templates", AGENT_DIR);
 
-const USAGE = `crewmux — run Claude Code, Codex and other agent CLIs side by side in tmux, talking through one MCP bridge
+const USAGE = `crewmux-dev — run Claude Code, Codex and other agent CLIs side by side in tmux, talking through one MCP bridge
 
-  crewmux                             in any project: create .crewmux/ if missing, then start and attach
-  crewmux up [role...] [--no-attach] [--fresh]
+  crewmux-dev                         in any project: create .crewmux/ if missing, then start and attach
+  crewmux-dev up [role...] [--no-attach] [--fresh]
                                          start the harness + agents (default: roles with autostart) and attach;
                                          each role continues its last conversation unless --fresh
-  crewmux down                        stop everything for this project
-  crewmux open <role> [--fresh]       add a role while running (re-reads roles.yaml)   · tmux: Ctrl-b n
-  crewmux close <role>                remove a role while running (resumable later)     · tmux: Ctrl-b X
-  crewmux compact <role>|--all [--focus "…"]  compact conversations to save tokens  · tmux: Ctrl-b C
-  crewmux restart <role> [--fresh]    reopen a role with its latest config             · tmux: Ctrl-b R
-  crewmux status                      roles and whether they are running
-  crewmux board [name] [--no-open]    print the board URL (default: progress, else team) and open a browser · tmux: Ctrl-b B
-  crewmux board export <name> [--out <file>]
+  crewmux-dev down                    stop everything for this project
+  crewmux-dev open <role> [--fresh]   add a role while running (re-reads roles.yaml)   · tmux: Ctrl-b n
+  crewmux-dev close <role>            remove a role while running (resumable later)     · tmux: Ctrl-b X
+  crewmux-dev compact <role>|--all [--focus "…"]  compact conversations to save tokens  · tmux: Ctrl-b C
+  crewmux-dev restart <role> [--fresh]  reopen a role with its latest config           · tmux: Ctrl-b R
+  crewmux-dev status                  roles and whether they are running
+  crewmux-dev board [name] [--no-open]  print the board URL (default: progress, else team) and open a browser · tmux: Ctrl-b B
+  crewmux-dev board export <name> [--out <file>]
                                          save a board as one self-contained HTML snapshot
                                          (default .crewmux/boards/<name>-<yyyymmdd-hhmm>.html)
-  crewmux doctor                      check config, tmux and agent binaries
-  crewmux init [--force]              only create .crewmux/ in the current directory
-  crewmux help                        this text
+  crewmux-dev doctor                  check config, tmux and agent binaries
+  crewmux-dev init [--force]          only create .crewmux/ in the current directory
+  crewmux-dev help                    this text
 `;
 
 /** How to re-invoke this CLI from inside tmux (works for both dist/cli.js and tsx src/cli.ts). */

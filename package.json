@@ -1,10 +1,10 @@
 {
-  "name": "crewmux",
+  "name": "crewmux-dev",
   "version": "0.1.1",
   "description": "Run Claude Code, Codex, Grok and other agent CLIs side by side in tmux, in their native UIs, talking through one MCP bridge",
   "type": "module",
   "bin": {
-    "crewmux": "dist/cli.js"
+    "crewmux-dev": "dist/cli.js"
   },
   "files": [
     "dist",
@@ -42,11 +42,11 @@
   "author": "Wasu Suwannaprateep",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/wasuza12345/crewmux.git"
+    "url": "git+https://github.com/bradforts/crewmux-dev.git"
   },
-  "homepage": "https://github.com/wasuza12345/crewmux#readme",
+  "homepage": "https://github.com/bradforts/crewmux-dev#readme",
   "bugs": {
-    "url": "https://github.com/wasuza12345/crewmux/issues"
+    "url": "https://github.com/bradforts/crewmux-dev/issues"
   },
   "keywords": [
     "ai",

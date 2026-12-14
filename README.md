@@ -57,22 +57,25 @@ Linux or WSL, Node.js ≥ 22, tmux ≥ 3.2, and the agent CLIs you want to use, 
 
 ## Install
 
+Install directly from GitHub (for invited collaborators):
+
 ```bash
-npm i -g crewmux
-crewmux help
+npm i -g git+https://github.com/bradforts/crewmux-dev.git
+crewmux-dev help
 ```
 
-From source: `git clone https://github.com/wasuza12345/crewmux && cd crewmux && pnpm install && pnpm build && npm link`.
-Uninstall: `npm uninstall -g crewmux`.
+(Or over SSH: `npm i -g git+ssh://git@github.com/bradforts/crewmux-dev.git`.)
+From source: `git clone https://github.com/bradforts/crewmux-dev && cd crewmux-dev && pnpm install && pnpm build && npm link`.
+Uninstall: `npm uninstall -g crewmux-dev`.
 
 ## Use
 
 ```bash
 cd ~/projects/<your-repo>
-crewmux                                   # create .crewmux/ if missing → open planner (claude) + coder (codex)
-crewmux open reviewer                     # add a role while running
-crewmux status                            # who is running
-crewmux down                              # stop everything (conversations resume next time)
+crewmux-dev                               # create .crewmux/ if missing → open planner (claude) + coder (codex)
+crewmux-dev open reviewer                 # add a role while running
+crewmux-dev status                        # who is running
+crewmux-dev down                          # stop everything (conversations resume next time)
 ```
 
 | Key | Action |
