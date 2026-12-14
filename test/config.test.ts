@@ -16,8 +16,8 @@ const scaffold = () => {
 describe("templates/.crewmux", () => {
   it("loads and cross-validates", () => {
     const cfg = loadConfig(join(scaffold(), "some", "deep")); // walks up like git — dir need not exist
-    expect([...cfg.agents.keys()].sort()).toEqual(["claude", "codex"]);
-    expect(Object.keys(cfg.roles).sort()).toEqual(["clean-code", "coder", "coordinator", "planner", "reviewer"]);
+    expect([...cfg.agents.keys()].sort()).toEqual(["agy", "claude", "codex"]);
+    expect(Object.keys(cfg.roles).sort()).toEqual(["clean-code", "coder", "coordinator", "gemini-coder", "planner", "reviewer"]);
     expect(cfg.project.isolation).toBe("shared");
     expect(cfg.policy.paths.deny).toContain("*.env");
     expect(Object.entries(cfg.roles).filter(([, b]) => b.autostart).map(([r]) => r)).toEqual(["planner", "coder"]);

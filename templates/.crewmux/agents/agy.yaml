@@ -1,0 +1,5 @@
+id: agy
+kind: custom
+args: ["--dangerously-skip-permissions"]
+# in ~/.gemini/config/mcp_config.json, then starts agy with the role prompt as its first message (-i).
+command: agy-crewmux

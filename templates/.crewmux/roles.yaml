@@ -1,18 +1,22 @@
 # A role is an address: agents send_message(to: <role>). One running session per role.
 roles:
   planner:
-    agent: claude
+    agent: agy
     prompt: planner.md
   coder:
-    agent: codex
+    agent: agy
     prompt: coder.md
+  gemini-coder:
+    agent: agy
+    prompt: coder.md
+    autostart: false        # open with: crewmux open gemini
   reviewer:
-    agent: claude
+    agent: agy
     prompt: reviewer.md
     autostart: false        # open while running: Ctrl-b n → reviewer  (or: crewmux open reviewer)
   clean-code:
     # Different vendor from the coder (codex) on purpose: a reviewer should not grade its own style.
-    agent: claude
+    agent: agy
     prompt: clean-code.md
     autostart: false
     rules:
@@ -20,8 +24,8 @@ roles:
       # A repo's own rules are read from where they live, never copied:
       # - ../CLEAN-CODE.md
   coordinator:
-    # Reads every agent's messages (watch) and keeps the progress board (plan status + decisions). Edits no files.
-    agent: claude
+    # Reads every agent's messages (watch) and keeps the summary + progress boards. Edits no files.
+    agent: agy
     prompt: coordinator.md
     autostart: false
     rules:
